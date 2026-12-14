@@ -153,7 +153,7 @@ def external():
  import datetime as dt
  kst=dt.timezone(dt.timedelta(hours=9));today=dt.datetime.now(kst).date()
  q=request.args.get('q','').strip()[:100];source=request.args.get('source','');mode=request.args.get('mode','all');region=request.args.get('region','')[:50];channel=request.args.get('channel','');kind=request.args.get('kind','');tab=request.args.get('tab','all')
- sql='SELECT * FROM external_campaigns WHERE deadline>=?';args=[today.isoformat()]
+ sql="SELECT * FROM external_campaigns WHERE deadline>=? AND title NOT LIKE '%파트너스 포스팅 이벤트%' AND title NOT LIKE '%회원가입 이벤트%' AND title NOT LIKE '%연말 결산%'";args=[today.isoformat()]
  for field,value in [('title',q),('region',region),('channel',channel)]:
   if value:sql+=' AND '+field+' LIKE ?';args.append('%'+value+'%')
  for field,value in [('source',source),('kind',kind)]:
@@ -169,7 +169,7 @@ def external():
  with db() as c:
   total=c.execute('SELECT COUNT(*) AS n FROM ('+sql+') AS filtered',args).fetchone()['n']
   rows=[dict(r) for r in c.execute(sql+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[size,(page_no-1)*size]).fetchall()];statuses=[dict(r) for r in c.execute('SELECT * FROM collection_status ORDER BY source').fetchall()]
-  counts={r['source']:r['n'] for r in c.execute('SELECT source,COUNT(*) AS n FROM external_campaigns WHERE deadline>=? GROUP BY source',(today.isoformat(),)).fetchall()}
+  counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) AS n FROM external_campaigns WHERE deadline>=? AND title NOT LIKE '%파트너스 포스팅 이벤트%' AND title NOT LIKE '%회원가입 이벤트%' AND title NOT LIKE '%연말 결산%' GROUP BY source",(today.isoformat(),)).fetchall()}
  for r in rows:
   r['days']=(dt.date.fromisoformat(r['deadline'])-today).days
   r['ratio']=round(r['applicants']/r['capacity'],1) if r['applicants'] is not None and r['capacity'] else None
@@ -184,5 +184,17 @@ def admin_collection():
  with db() as c:
   rows=c.execute('SELECT * FROM collection_status ORDER BY source').fetchall()
   history=c.execute('SELECT * FROM collection_runs ORDER BY checked DESC LIMIT 100').fetchall()
- return page('<h1>관리자 수집 관리</h1><section><h2>최근 플랫폼 상태</h2>{% for r in rows %}<p>{{r.source}} · {{r.count}}건 · {{r.status}} · {{r.checked}}</p>{% endfor %}</section><section><h2>최근 실행 기록 (UTC)</h2>{% for r in history %}<p>{{r.source}} · {{r.count}}건 · {{r.status}} · {{r.checked}}</p>{% endfor %}</section><a class="btn" href="https://github.com/xcvni99-prog/review-lab/actions/workflows/collect.yml">GitHub 수집 재실행</a>',rows=rows,history=history)
+  import datetime as dt
+  today=dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date().isoformat()
+  quality=c.execute("""SELECT source,COUNT(*) AS total,
+   SUM(CASE WHEN deadline>=? THEN 1 ELSE 0 END) AS active,
+   SUM(CASE WHEN deadline<? THEN 1 ELSE 0 END) AS expired,
+   SUM(CASE WHEN image IS NOT NULL AND image<>'' THEN 1 ELSE 0 END) AS images,
+   SUM(CASE WHEN capacity>0 AND applicants>=0 THEN 1 ELSE 0 END) AS counts,
+   SUM(CASE WHEN benefit IS NOT NULL AND benefit<>'' THEN 1 ELSE 0 END) AS benefits,
+   SUM(CASE WHEN fee IS NOT NULL THEN 1 ELSE 0 END) AS fees,
+   SUM(CASE WHEN region IS NOT NULL AND region<>'' THEN 1 ELSE 0 END) AS regions
+   FROM external_campaigns GROUP BY source ORDER BY source""",(today,today)).fetchall()
+  quality=[dict(r) for r in quality]
+ return page('<h1>관리자 수집 관리</h1><section><h2>플랫폼별 데이터 품질 (전체 저장 공고 기준)</h2>{% for q in quality %}<p><b>{{q.source}}</b> · 전체 {{q.total}} · 모집 중 {{q.active}} · 종료 {{q.expired}}</p><p>이미지 {{q.images}} / 인원 {{q.counts}} / 혜택 {{q.benefits}} / 원고료 {{q.fees}} / 지역 {{q.regions}} (각 {{q.total}}건 기준)</p>{% else %}<p>저장 공고 없음</p>{% endfor %}</section><section><h2>최근 플랫폼 상태</h2>{% for r in rows %}<p>{{r.source}} · {{r.count}}건 · {{r.status}} · {{r.checked}}</p>{% endfor %}</section><section><h2>최근 실행 기록 (UTC)</h2>{% for r in history %}<p>{{r.source}} · {{r.count}}건 · {{r.status}} · {{r.checked}}</p>{% endfor %}</section><a class="btn" href="https://github.com/xcvni99-prog/review-lab/actions/workflows/collect.yml">GitHub 수집 재실행</a>',rows=rows,history=history,quality=quality)
 if __name__=='__main__':app.run(host='0.0.0.0',port=int(os.environ.get('PORT',5000)))

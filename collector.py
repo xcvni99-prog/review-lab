@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import datetime as dt, re, os, json, time, urllib.request as req, urllib.parse as up, urllib.robotparser as rp, urllib.error
 from html.parser import HTMLParser
 SOURCES={'리뷰노트':'https://www.reviewnote.co.kr/','레뷰':'https://www.revu.net/','디너의여왕':'https://dinnerqueen.net/','포포몬':'https://popomon.com/','미블':'https://mrblog.net/','포블로그':'https://4blog.net/','서울오빠':'https://seoulouba.co.kr/','리뷰플레이스':'https://reviewplace.co.kr/','클라우드리뷰':'https://cloudreview.co.kr/','아싸뷰':'https://assaview.co.kr/'}
-AGENT='ReviewLabCollector/0.3.5'
+AGENT='ReviewLabCollector/0.3.6'
 KST=dt.timezone(dt.timedelta(hours=9))
 class HTML(HTMLParser):
  def __init__(self):super().__init__();self.links=[];self.text=[];self.title=[];self.a=None;self.in_title=False;self.skip=0;self.meta={};self.scripts=[];self.script=None
@@ -176,6 +176,27 @@ def pagination(url,href,label):
  if changed and changed<=keys and all(re.fullmatch(r'\d{1,5}',x) for k in changed for x in b.get(k,[])) and any(k in b for k in changed):return v.geturl()
  return None
 
+def render_public(url, robots):
+ # No login, challenge solving, proxy or access-control bypass.
+ from playwright.sync_api import sync_playwright
+ host=up.urlsplit(url).hostname
+ with sync_playwright() as pw:
+  browser=pw.chromium.launch(headless=True)
+  try:
+   context=browser.new_context(user_agent=AGENT, service_workers='block', accept_downloads=False)
+   def guard(route):
+    target=up.urlsplit(route.request.url)
+    if target.scheme!='https' or target.hostname!=host or route.request.method!='GET' or not robots.can_fetch(AGENT,route.request.url) or route.request.resource_type in ('image','media','font'):
+     route.abort()
+    else:route.continue_()
+   context.route('**/*',guard)
+   page=context.new_page()
+   response=page.goto(url,wait_until='domcontentloaded',timeout=15000)
+   if response is None or response.status>=400:raise RuntimeError('browser HTTP failure')
+   page.wait_for_timeout(2500)
+   return parse(page.content()[:1500000])
+  finally:browser.close()
+
 def scan(name,base):
  robots=rp.RobotFileParser();host=up.urlsplit(base).hostname
  try:robots.parse(fetch(up.urljoin(base,'/robots.txt')).splitlines())
@@ -200,6 +221,11 @@ def scan(name,base):
     else:link=up.urlunsplit((u.scheme,u.netloc,u.path.rstrip('/'),'',''))
     if link not in candidates or len(label)>len(candidates[link]):candidates[link]=label
  discover(root,base)
+ if not candidates and os.environ.get('COLLECT_BROWSER')=='1' and name in PATTERNS and remaining():
+  try:
+   discover(render_public(base,robots),base)
+   print(name,'browser candidates',len(candidates),flush=True)
+  except Exception as e:errors.append('Browser:'+type(e).__name__)
  for path in LISTS.get(name,[]):
   try:
    link=canonical(base,path);visited.add(link);discover(get(link),link)
@@ -209,10 +235,14 @@ def scan(name,base):
   try:discover(get(link),link)
   except Exception as e:errors.append(type(e).__name__)
  print(json.dumps({'platform':name,'list_pages':len(visited),'detail_candidates':len(candidates)},ensure_ascii=False),flush=True)
+ browser_details=0
  for link,label in sorted(candidates.items(),key=lambda item: not bool(deadline(item[1])))[:60]:
   if not remaining():errors.append("TimeBudget");break
   try:
    p=get(link);text=' '.join(p.text);d=platform_deadline(name,text) or platform_deadline(name,label)
+   if not d and os.environ.get('COLLECT_BROWSER')=='1' and name!='포블로그' and remaining() and browser_details<3:
+    browser_details+=1
+    p=render_public(link,robots);text=' '.join(p.text);d=platform_deadline(name,text) or platform_deadline(name,label)
    title=campaign_title(name,p,label)
    if promotional(title):title=''
    if not title:
