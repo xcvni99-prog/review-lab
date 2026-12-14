@@ -2,16 +2,18 @@
 from concurrent.futures import ThreadPoolExecutor
 import datetime as dt, re, os, json, time, urllib.request as req, urllib.parse as up, urllib.robotparser as rp, urllib.error
 from html.parser import HTMLParser
-SOURCES={'리뷰노트':'https://www.reviewnote.co.kr/','레뷰':'https://www.revu.net/','디너의여왕':'https://dinnerqueen.net/','포포몬':'https://popomon.com/','미블':'https://mrblog.net/','포블로그':'https://4blog.net/','서울오빠':'https://www.seoulouba.co.kr/','리뷰플레이스':'https://reviewplace.co.kr/','클라우드리뷰':'https://cloudreview.co.kr/','아싸뷰':'https://assaview.co.kr/'}
+from campaign_normalize import relative_deadline, recruitment_counts, reward_points, campaign_kind
+SOURCES={'리뷰노트':'https://www.reviewnote.co.kr/','레뷰':'https://www.revu.net/','디너의여왕':'https://dinnerqueen.net/','포포몬':'https://popomon.com/','미블':'https://www.mrblog.net/','포블로그':'https://4blog.net/','서울오빠':'https://www.seoulouba.co.kr/','리뷰플레이스':'https://reviewplace.co.kr/','클라우드리뷰':'https://cloudreview.co.kr/','아싸뷰':'https://assaview.co.kr/'}
 AGENT='ReviewLabCollector/0.3.9'
 KST=dt.timezone(dt.timedelta(hours=9))
 class HTML(HTMLParser):
- def __init__(self):super().__init__();self.links=[];self.text=[];self.title=[];self.a=None;self.in_title=False;self.skip=0;self.meta={};self.scripts=[];self.script=None
+ def __init__(self):super().__init__();self.links=[];self.text=[];self.title=[];self.a=None;self.in_title=False;self.skip=0;self.meta={};self.scripts=[];self.script=None;self.headings=[];self.heading=None
  def handle_starttag(self,t,attrs):
   a=dict(attrs)
   if t in ('script','style'):self.skip+=1
   if t=='script' and (a.get('type') in ('application/json','application/ld+json') or a.get('id')=='__NEXT_DATA__'):self.script=[]
   if t=='title':self.in_title=True
+  if t in ('h1','h2','h3'):self.heading=[]
   if t=='a':self.a=[a.get('href',''),[]]
   if t=='img' and self.a and a.get('alt'):self.a[1].append(a['alt'])
   if t=='meta' and (a.get('property') or a.get('name')):self.meta[a.get('property') or a.get('name')]=a.get('content','')
@@ -19,6 +21,8 @@ class HTML(HTMLParser):
   if t in ('script','style'):self.skip=max(0,self.skip-1)
   if t=='script' and self.script is not None:self.scripts.append(''.join(self.script));self.script=None
   if t=='title':self.in_title=False
+  if t in ('h1','h2','h3') and self.heading is not None:
+   self.headings.append(' '.join(self.heading));self.heading=None
   if t=='a' and self.a:self.links.append((self.a[0],' '.join(self.a[1])));self.a=None
  def handle_data(self,s):
   if self.script is not None:self.script.append(s)
@@ -26,6 +30,7 @@ class HTML(HTMLParser):
   s=s.strip()
   if s:self.text.append(s)
   if self.in_title:self.title.append(s)
+  if self.heading is not None:self.heading.append(s)
   if self.a:self.a[1].append(s)
 def parse(html):
  p=HTML();p.feed(html);return p
@@ -50,11 +55,12 @@ def deadline(text, today=None):
 
 def canonical(base,href):
  u=up.urlsplit(up.urljoin(base,href));return up.urlunsplit((u.scheme,u.netloc,up.quote(u.path,safe='/:%'),up.quote(u.query,safe='=&%+;:/?'),''))
-PATTERNS={'리뷰노트':r'/campaigns/\d+/?','디너의여왕':r'/taste/\d+/?','포블로그':r'/campaign/\d+/?','아싸뷰':r'/campaign\.php','레뷰':r'/campaigns?/\d+/?','포포몬':r'/campaigns?/\d+/?','클라우드리뷰':r'/(?:campaigns?|review)/\d+/?','미블':r'/(?:campaigns?|review)/\d+/?','서울오빠':r'/(?:campaigns?|review)/\d+/?','리뷰플레이스':r'/(?:campaigns?|review)/\d+/?'}
-LISTS={'리뷰노트':['/campaigns?s=endingSoon','/campaigns?s=popular'],'디너의여왕':['/taste','/taste?ct=기자단'],'포블로그':['/list/all','/list/all/reporter'],'아싸뷰':['/campaign_list.php','/campaign_list.php?type=area','/campaign_list.php?type=product','/campaign_list.php?type=reporter']}
+PATTERNS={'리뷰노트':r'/campaigns/\d+/?','디너의여왕':r'/taste/\d+/?','포블로그':r'/campaign/\d+/?','아싸뷰':r'/campaign\.php','레뷰':r'/campaigns?/\d+/?','포포몬':r'/campaigns?/\d+/?','클라우드리뷰':r'/(?:campaigns?|review)/\d+/?','미블':r'/(?:campaigns?|review)/\d+/?','서울오빠':r'/campaign/?','리뷰플레이스':r'/pr/?'}
+LISTS={'서울오빠':['/campaign/?cat=377'],'리뷰플레이스':['/pr/?ct1=제품'],'리뷰노트':['/campaigns','/campaigns?sort=TODAY','/campaigns?sort=VISIT'],'디너의여왕':['/taste','/taste?ct=기자단'],'포블로그':['/list/all','/list/all/reporter'],'아싸뷰':['/campaign_list.php','/campaign_list.php?type=area','/campaign_list.php?type=product','/campaign_list.php?type=reporter']}
 def detail(name,url):
  u=up.urlsplit(url)
- return bool(re.fullmatch(PATTERNS.get(name,r'(?!)'),u.path) and (name!='아싸뷰' or re.fullmatch(r'\d+',up.parse_qs(u.query).get('cp_id',[''])[0])))
+ key={'아싸뷰':'cp_id','서울오빠':'c','리뷰플레이스':'id'}.get(name)
+ return bool(re.fullmatch(PATTERNS.get(name,r'(?!)'),u.path) and (not key or re.fullmatch(r'\d+',up.parse_qs(u.query).get(key,[''])[0])))
 def card_title(name,label):
  if name=='포블로그':
   m=re.search(r'모집\s*\d+명\s+(\[[^]]+\]\s*.+?)(?=\s{2,}|$)',label)
@@ -62,8 +68,11 @@ def card_title(name,label):
  return ''
 def platform_deadline(name,text,today=None):
  today=today or dt.datetime.now(KST).date()
+ if name=='서울오빠':text=re.sub(r'(?<![\d-])(\d{2})-(\d{2})-(\d{2})(?!\d)',r'20\1-\2-\3',text)
  d=deadline(text,today)
  if d:return d
+ # Do not replace an explicitly ended recruitment range with unrelated relative text.
+ if re.search(r'(?:신청|모집)\s*(?:기간|일정)?\s*[:：]?\s*\d[^~～]{0,18}[~～]',text):return None
  # Explicit single closing date; never infer from review or selection dates.
  m=re.search(r'(?:신청|모집)\s*(?:마감|종료)(?:일|일자)?\s*[:：]?\s*(?:(20\d{2})[.\-/년]\s*)?(\d{1,2})[.\-/월]\s*(\d{1,2})(?:일)?',text)
  if m:
@@ -72,7 +81,7 @@ def platform_deadline(name,text,today=None):
    if not m[1] and (date-today).days < -300:date=date.replace(year=today.year+1)
    if 0<=(date-today).days<=180:return date.isoformat()
   except ValueError:pass
- return None
+ return relative_deadline(text,today)
 
 def campaign_title(name,p,label):
  title=(p.meta.get('og:title') or ' '.join(p.title)).strip()
@@ -82,6 +91,14 @@ def campaign_title(name,p,label):
   # Only accept a labelled campaign title, not an entire navigation/card string.
   m=re.search(r'(?:공고명|캠페인명|체험단명)\s*[:：]\s*(.{3,150}?)(?=\s+(?:신청|모집|마감)|$)',label)
   if m:title=m[1].strip()
+ if name in ('서울오빠','리뷰플레이스'):
+  headings=[h for h in p.headings if h.startswith('[') and 3<len(h)<160]
+  if headings:title=headings[0]
+  elif label:
+   title=label.split(' 신청 ')[0].split(' 오늘마감')[0].strip()
+   title=re.split(r'\s+D\s*-',title,maxsplit=1,flags=re.I)[0].strip()
+  else:return ''
+  if '중개플랫폼' in title or '당신의 리뷰가' in title:return ''
  if name=='아싸뷰' and '간편한 체험단' in title:return ''
  if title in SOURCES or (name in ('레뷰','포포몬','클라우드리뷰') and (not title or title.lower() in ('revu','popomon','cloudreview'))):return ''
  return title or card_title(name,label)
@@ -96,6 +113,13 @@ def metadata(title,label,text,p,link):
  applicants=number(r'신청\s*(?:인원|자|자수)?\s*[:：]?\s*([0-9,]+)\s*명')
  pair=re.search(r'신청\s*([0-9,]+)\s*/\s*(?:모집\s*)?([0-9,]+)\s*명',label+' '+text)
  if pair:applicants,capacity=[int(x.replace(',','')) for x in pair.groups()]
+ for value in (text,label):
+  a,b=recruitment_counts(value)
+  if a is None:
+   m=re.search(r'(?:크리에이터|신청한 리뷰어)\s*([\d,]+)\s*/\s*([\d,]+)',value)
+   if m:a,b=(int(v.replace(',','')) for v in m.groups())
+  if a is not None:
+   applicants,capacity=a,b;break
  benefit=''
  m=re.search(r'(?:제공\s*(?:내역|혜택|내용|상품|서비스)|체험\s*혜택)\s*[:：]?\s*(.{2,180}?)(?=\s+(?:신청|모집|리뷰|미션|안내)|$)',text)
  if m:benefit=m[1].strip()
@@ -147,7 +171,9 @@ def enrich(name,title,label,text,extra):
  if not region:
   m=re.search(r'\[([^]]+)\]',title)
   if m and re.search(r'서울|경기|인천|부산|대구|대전|광주|울산|세종|강원|충[남북]|전[남북]|경[남북]|제주|청주|춘천|화성|익산|창원|천안|수원|성남|고양|김포|용인|포항|전주|거제',m[1]):region=m[1]
- if name=='아싸뷰' and not kind and '구매형' in label:kind='구매평'
+ if name!='포블로그':kind=campaign_kind(label[:200]+' '+title) or kind
+ points=reward_points(label+' '+benefit)
+ if points is not None and not re.search(r'포인트|\d\s*[Pp]\b|[Pp]\s*\d',benefit):benefit=(benefit+' · ' if benefit else '')+f'{points:,} 포인트'
  if capacity is not None and capacity<=0:capacity=None
  if applicants is not None and applicants<0:applicants=None
  return image,capacity,applicants,benefit,fee,region,channel,kind
@@ -210,19 +236,23 @@ def scan(name,base):
   if not remaining():raise TimeoutError('platform budget')
   if not robots.can_fetch(AGENT,url):raise ValueError('robots disallowed')
   time.sleep(max(2,robots.crawl_delay(AGENT) or 0));return parse(fetch(url))
- candidates={};errors=[];rows=[];visited={base};queue=[]
+ candidates={};errors=[];rows=[];visited={base};queue=[];observed_links=set()
  try:root=get(base)
  except Exception as e:
-  errors.append('Root:'+type(e).__name__);root=parse('')
+  errors.append('Root:'+type(e).__name__+': '+str(e)[:120]);root=parse('')
  def discover(p,url):
   for href,label in list(p.links)+list(structured(p,name,base)):
    try:link=canonical(url,href);u=up.urlsplit(link)
    except ValueError:continue
+   if u.scheme=='https' and u.hostname==host and len(observed_links)<80:
+    observed_links.add(u.path+('?'+'&'.join(sorted(up.parse_qs(u.query))) if u.query else ''))
    nxt=pagination(url,href,label)
    if not nxt and u.scheme=='https' and u.hostname==host and not detail(name,link) and re.search(r'체험단|캠페인|방문형|배송형|기자단|모집공고',label) and not re.search(r'로그인|회원가입|신청하기|광고주|마이페이지',label) and len(queue)<24 and link!=base:nxt=link
    if nxt and nxt not in visited and nxt not in queue:queue.append(nxt)
    if u.scheme=='https' and u.hostname==host and detail(name,link):
-    if name=='아싸뷰':link=up.urlunsplit((u.scheme,u.netloc,u.path,'cp_id='+up.parse_qs(u.query)['cp_id'][0],''))
+    if name in ('아싸뷰','서울오빠','리뷰플레이스'):
+     key={'아싸뷰':'cp_id','서울오빠':'c','리뷰플레이스':'id'}[name]
+     link=up.urlunsplit((u.scheme,u.netloc,u.path,key+'='+up.parse_qs(u.query)[key][0],''))
     else:link=up.urlunsplit((u.scheme,u.netloc,u.path.rstrip('/'),u.query if u.path.endswith('.php') else '',''))
     if link not in candidates or len(label)>len(candidates[link]):candidates[link]=label
  discover(root,base)
@@ -235,20 +265,20 @@ def scan(name,base):
   try:
    link=canonical(base,path);visited.add(link);before=len(candidates);discover(get(link),link)
    if len(candidates)==before and not candidates and os.environ.get('COLLECT_BROWSER')=='1' and remaining() and robots.can_fetch(AGENT,link):discover(render_public(link,robots),link)
-  except Exception as e:errors.append(type(e).__name__)
+  except Exception as e:errors.append(type(e).__name__+': '+str(e)[:120])
  while queue and len(visited)<8 and remaining():
   link=queue.pop(0);visited.add(link)
   try:
    before=len(candidates);discover(get(link),link)
    if len(candidates)==before and not candidates and os.environ.get('COLLECT_BROWSER')=='1' and remaining() and robots.can_fetch(AGENT,link):discover(render_public(link,robots),link)
-  except Exception as e:errors.append(type(e).__name__)
+  except Exception as e:errors.append(type(e).__name__+': '+str(e)[:120])
  print(json.dumps({'platform':name,'list_pages':len(visited),'detail_candidates':len(candidates)},ensure_ascii=False),flush=True)
  browser_details=0
  for link,label in sorted(candidates.items(),key=lambda item: not bool(deadline(item[1])))[:60]:
   if not remaining():errors.append("TimeBudget");break
   try:
    p=get(link);text=' '.join(p.text);d=platform_deadline(name,text) or platform_deadline(name,label)
-   if not d and os.environ.get('COLLECT_BROWSER')=='1' and name!='포블로그' and remaining() and browser_details<3:
+   if not d and os.environ.get('COLLECT_BROWSER')=='1' and name!='포블로그' and remaining() and browser_details<12:
     browser_details+=1
     p=render_public(link,robots);text=' '.join(p.text);d=platform_deadline(name,text) or platform_deadline(name,label)
    title=campaign_title(name,p,label)
@@ -258,9 +288,11 @@ def scan(name,base):
     if m and not promotional(m[1]):title=m[1]
    if d and title:rows.append((link,title[:300],d,*enrich(name,title,label,text,metadata(title,label,text,p,link))))
    print(json.dumps({'platform':name,'url':link,'title':title[:100],'deadline':d,'card':label[:500],'detail_excerpt':text[:1500]},ensure_ascii=False),flush=True)
-  except Exception as e:errors.append(type(e).__name__);print(name,link,type(e).__name__,flush=True)
+  except Exception as e:errors.append(type(e).__name__+': '+str(e)[:120]);print(name,link,type(e).__name__,flush=True)
  errors.append(f'탐색 {len(visited)}페이지 / 후보 {len(candidates)}건 / 검증 {len(rows)}건')
- if not candidates:errors.append('공고 링크 미발견')
+ if not candidates:
+  errors.append('공고 링크 미발견')
+  print(json.dumps({'platform':name,'observed_public_paths':sorted(observed_links)},ensure_ascii=False),flush=True)
  elif not rows:errors.append('모집 기간 또는 제목 검증 불충족')
  return rows,errors
 
@@ -288,4 +320,19 @@ def collect():
    c.execute('INSERT INTO collection_status(source,checked,status,count) VALUES(?,?,?,?) ON CONFLICT(source) DO UPDATE SET checked=excluded.checked,status=excluded.status,count=excluded.count',(name,now,status,len(rows)))
   print(name,len(rows),status,flush=True)
   print(json.dumps({'platform':name,'saved':len(rows),'with_image':sum(bool(r[3]) for r in rows),'with_counts':sum(r[4] is not None and r[5] is not None for r in rows),'with_benefit':sum(bool(r[6]) for r in rows),'with_fee':sum(r[7] is not None for r in rows),'with_region':sum(bool(r[8]) for r in rows)},ensure_ascii=False),flush=True)
-if __name__=='__main__':collect()
+def diagnose():
+ # Read-only live diagnostic: no production DB connection or writes.
+ def check(item):
+  name,base=item
+  try:
+   rows,errors=scan(name,base)
+   return {'platform':name,'valid_rows':len(rows),'diagnostics':errors,'samples':[{'url':r[0],'title':r[1],'deadline':r[2]} for r in rows[:3]]}
+  except Exception as exc:
+   return {'platform':name,'valid_rows':0,'diagnostics':[type(exc).__name__+': '+str(exc)[:300]],'samples':[]}
+ with ThreadPoolExecutor(max_workers=3) as pool:
+  results=list(pool.map(check,SOURCES.items()))
+ with open('collection-diagnostics.json','w',encoding='utf-8') as f:json.dump(results,f,ensure_ascii=False,indent=2)
+ print(json.dumps(results,ensure_ascii=False,indent=2))
+if __name__=='__main__':
+ if os.environ.get('COLLECT_DIAGNOSTIC')=='1':diagnose()
+ else:collect()

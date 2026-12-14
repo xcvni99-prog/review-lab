@@ -70,3 +70,16 @@ def test_campaign(service):
  assert '신규공고' in c.get('/').get_data(as_text=True)
  assert c.get('/campaign/1').status_code==200
  assert c.get('/match/1').status_code==200
+
+def test_favorite_and_sort(service):
+ c=service.app.test_client();login(c)
+ url='https://4blog.net/campaign/123'
+ with service.db() as db:db.execute('INSERT INTO external_campaigns(source,url,title,deadline,first_seen,last_seen,fee,capacity,applicants) VALUES(?,?,?,?,?,?,?,?,?)',('포블로그',url,'관심테스트','2099-01-01','2026-01-01','2026-01-01',1000,2,1))
+ assert c.post('/external/favorite',data={'csrf':token(c),'url':url}).status_code==303
+ assert '관심테스트' in c.get('/external?tab=saved&mode=ratio').get_data(as_text=True)
+ assert c.get('/external?mode=fee').status_code==200
+ other=service.app.test_client();login(other,'other@example.test')
+ assert '관심테스트' not in other.get('/external?tab=saved').get_data(as_text=True)
+ assert c.post('/external/favorite',data={'csrf':token(c),'url':url,'remove':'1'}).status_code==303
+ assert '관심테스트' not in c.get('/external?tab=saved').get_data(as_text=True)
+ assert c.post('/external/favorite',data={'url':url}).status_code==403
