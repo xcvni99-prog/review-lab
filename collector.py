@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import datetime as dt, re, os, json, time, urllib.request as req, urllib.parse as up, urllib.robotparser as rp, urllib.error
 from html.parser import HTMLParser
 from campaign_normalize import relative_deadline, recruitment_counts, reward_points, campaign_kind
+from public_cards import extract_cards
 SOURCES={'리뷰노트':'https://www.reviewnote.co.kr/','레뷰':'https://www.revu.net/','디너의여왕':'https://dinnerqueen.net/','포포몬':'https://popomon.com/','미블':'https://www.mrblog.net/','포블로그':'https://4blog.net/','서울오빠':'https://www.seoulouba.co.kr/','리뷰플레이스':'https://reviewplace.co.kr/','클라우드리뷰':'https://cloudreview.co.kr/','아싸뷰':'https://assaview.co.kr/'}
 AGENT='ReviewLabCollector/0.3.9'
 KST=dt.timezone(dt.timedelta(hours=9))
@@ -33,7 +34,7 @@ class HTML(HTMLParser):
   if self.heading is not None:self.heading.append(s)
   if self.a:self.a[1].append(s)
 def parse(html):
- p=HTML();p.feed(html);return p
+ p=HTML();p.feed(html);p.raw_html=html;return p
 def deadline(text, today=None):
  today=today or dt.datetime.now(KST).date()
  # Explicit recruitment range, not review period. Infer omitted year only near today.
@@ -55,8 +56,8 @@ def deadline(text, today=None):
 
 def canonical(base,href):
  u=up.urlsplit(up.urljoin(base,href));return up.urlunsplit((u.scheme,u.netloc,up.quote(u.path,safe='/:%'),up.quote(u.query,safe='=&%+;:/?'),''))
-PATTERNS={'리뷰노트':r'/campaigns/\d+/?','디너의여왕':r'/taste/\d+/?','포블로그':r'/campaign/\d+/?','아싸뷰':r'/campaign\.php','레뷰':r'/campaigns?/\d+/?','포포몬':r'/campaigns?/\d+/?','클라우드리뷰':r'/(?:campaigns?|review)/\d+/?','미블':r'/(?:campaigns?|review)/\d+/?','서울오빠':r'/campaign/?','리뷰플레이스':r'/pr/?'}
-LISTS={'서울오빠':['/campaign/?cat=377'],'리뷰플레이스':['/pr/?ct1=제품'],'리뷰노트':['/campaigns','/campaigns?sort=TODAY','/campaigns?sort=VISIT'],'디너의여왕':['/taste','/taste?ct=기자단'],'포블로그':['/list/all','/list/all/reporter'],'아싸뷰':['/campaign_list.php','/campaign_list.php?type=area','/campaign_list.php?type=product','/campaign_list.php?type=reporter']}
+PATTERNS={'리뷰노트':r'/campaigns/\d+/?','디너의여왕':r'/taste/\d+/?','포블로그':r'/campaign/\d+/?','아싸뷰':r'/campaign\.php','레뷰':r'/campaigns?/\d+/?','포포몬':r'/campaigns?/\d+/?','클라우드리뷰':r'/(?:campaign/(?:detail|view2)|campaigns?|review)/\d+/?','미블':r'/(?:campaigns?|review)/\d+/?','서울오빠':r'/campaign/?','리뷰플레이스':r'/pr/?'}
+LISTS={'클라우드리뷰':['/campaign/blog','/campaign/buy','/campaign/instagram','/campaign/short','/campaign/up'],'레뷰':['/category/제품','/category/지역','/category/오늘오픈'],'서울오빠':['/campaign/?cat=377'],'리뷰플레이스':['/pr/?ct1=제품'],'리뷰노트':['/campaigns','/campaigns?sort=TODAY','/campaigns?sort=VISIT'],'디너의여왕':['/taste','/taste?ct=기자단'],'포블로그':['/list/all','/list/all/reporter'],'아싸뷰':['/campaign_list.php','/campaign_list.php?type=area','/campaign_list.php?type=product','/campaign_list.php?type=reporter']}
 def detail(name,url):
  u=up.urlsplit(url)
  key={'아싸뷰':'cp_id','서울오빠':'c','리뷰플레이스':'id'}.get(name)
@@ -68,6 +69,20 @@ def card_title(name,label):
  return ''
 def platform_deadline(name,text,today=None):
  today=today or dt.datetime.now(KST).date()
+ if name=='디너의여왕':
+  # Public schedule table: application range precedes announcement/review dates.
+  m=re.search(r'신청\s*기간\s*발표\s*날짜\s*리뷰\s*기간\s*(\d{2,4}[.]\d{1,2}[.]\d{1,2})\s*[~～–—-]\s*(\d{2,4}[.]\d{1,2}[.]\d{1,2})',text)
+  if m:
+   try:
+    def parse_date(v):
+     y,mo,day=map(int,v.split('.'));return dt.date(y+2000 if y<100 else y,mo,day)
+    a,b=map(parse_date,m.groups())
+    return b.isoformat() if a<=today<=b and (b-a).days<=180 else None
+   except ValueError:return None
+  m=re.search(r'신청\s*기간이\s*(\d{1,3})일\s*남았어요',text)
+  if m:return (today+dt.timedelta(days=int(m[1]))).isoformat() if int(m[1])<=180 else None
+  return None
+ if name=='클라우드리뷰':text=re.sub(r'(?<![\d.])(\d{2})[.](\d{1,2})[.](\d{1,2})(?!\d)',r'20\1.\2.\3',text)
  if name=='서울오빠':text=re.sub(r'(?<![\d-])(\d{2})-(\d{2})-(\d{2})(?!\d)',r'20\1-\2-\3',text)
  d=deadline(text,today)
  if d:return d
@@ -116,7 +131,7 @@ def metadata(title,label,text,p,link):
  for value in (text,label):
   a,b=recruitment_counts(value)
   if a is None:
-   m=re.search(r'(?:크리에이터|신청한 리뷰어)\s*([\d,]+)\s*/\s*([\d,]+)',value)
+   m=re.search(r'(?:크리에이터|신청한 리뷰어|신청자)\s*([\d,]+)\s*/\s*([\d,]+)',value)
    if m:a,b=(int(v.replace(',','')) for v in m.groups())
   if a is not None:
    applicants,capacity=a,b;break
@@ -186,7 +201,7 @@ opener=req.build_opener(NoRedirect())
 def fetch(url):
  for attempt in range(2):
   try:
-   with opener.open(req.Request(url,headers={'User-Agent':AGENT}),timeout=10) as r:return r.read(1500000).decode(r.headers.get_content_charset() or 'utf-8','replace')
+   with opener.open(req.Request(url,headers={'User-Agent':AGENT}),timeout=20 if up.urlsplit(url).hostname=='www.seoulouba.co.kr' else 10) as r:return r.read(1500000).decode(r.headers.get_content_charset() or 'utf-8','replace')
   except urllib.error.HTTPError as e:
    if e.code not in (500,502,503,504) or attempt:raise
   except (TimeoutError,urllib.error.URLError):
@@ -236,11 +251,15 @@ def scan(name,base):
   if not remaining():raise TimeoutError('platform budget')
   if not robots.can_fetch(AGENT,url):raise ValueError('robots disallowed')
   time.sleep(max(2,robots.crawl_delay(AGENT) or 0));return parse(fetch(url))
- candidates={};errors=[];rows=[];visited={base};queue=[];observed_links=set()
+ candidates={};public_cards={};errors=[];rows=[];visited={base};queue=[];observed_links=set()
  try:root=get(base)
  except Exception as e:
   errors.append('Root:'+type(e).__name__+': '+str(e)[:120]);root=parse('')
  def discover(p,url):
+  if name in ('리뷰노트','미블'):
+   for link,card in extract_cards(p.raw_html,name,url,canonical,detail,dt.datetime.now(KST).date()).items():
+    if robots.can_fetch(AGENT,link):
+     u=up.urlsplit(link);key=up.urlunsplit((u.scheme,u.netloc,u.path.rstrip('/'),'',''));public_cards[key]=card
   for href,label in list(p.links)+list(structured(p,name,base)):
    try:link=canonical(url,href);u=up.urlsplit(link)
    except ValueError:continue
@@ -256,7 +275,7 @@ def scan(name,base):
     else:link=up.urlunsplit((u.scheme,u.netloc,u.path.rstrip('/'),u.query if u.path.endswith('.php') else '',''))
     if link not in candidates or len(label)>len(candidates[link]):candidates[link]=label
  discover(root,base)
- if not candidates and os.environ.get('COLLECT_BROWSER')=='1' and remaining() and robots.can_fetch(AGENT,base):
+ if (not candidates or (name in ('리뷰노트','미블') and not public_cards)) and os.environ.get('COLLECT_BROWSER')=='1' and remaining() and robots.can_fetch(AGENT,base):
   try:
    discover(render_public(base,robots),base)
    print(name,'browser candidates',len(candidates),flush=True)
@@ -264,23 +283,35 @@ def scan(name,base):
  for path in LISTS.get(name,[]):
   try:
    link=canonical(base,path);visited.add(link);before=len(candidates);discover(get(link),link)
-   if len(candidates)==before and not candidates and os.environ.get('COLLECT_BROWSER')=='1' and remaining() and robots.can_fetch(AGENT,link):discover(render_public(link,robots),link)
+   if len(candidates)==before and (not candidates or (name in ('리뷰노트','미블') and not public_cards)) and os.environ.get('COLLECT_BROWSER')=='1' and remaining() and robots.can_fetch(AGENT,link):discover(render_public(link,robots),link)
   except Exception as e:errors.append(type(e).__name__+': '+str(e)[:120])
  while queue and len(visited)<8 and remaining():
   link=queue.pop(0);visited.add(link)
   try:
    before=len(candidates);discover(get(link),link)
-   if len(candidates)==before and not candidates and os.environ.get('COLLECT_BROWSER')=='1' and remaining() and robots.can_fetch(AGENT,link):discover(render_public(link,robots),link)
+   if len(candidates)==before and (not candidates or (name in ('리뷰노트','미블') and not public_cards)) and os.environ.get('COLLECT_BROWSER')=='1' and remaining() and robots.can_fetch(AGENT,link):discover(render_public(link,robots),link)
   except Exception as e:errors.append(type(e).__name__+': '+str(e)[:120])
  print(json.dumps({'platform':name,'list_pages':len(visited),'detail_candidates':len(candidates)},ensure_ascii=False),flush=True)
+ # These platforms expose campaign cards publicly, but detailed pages require login.
+ # Use only the validated public card; do not request protected details.
+ if name in ('리뷰노트','미블'):
+  for link,card in list(public_cards.items())[:60]:
+   title=card['title']
+   if promotional(title):continue
+   label=card['text'];extra=list(metadata(title,label,'',parse(''),link))
+   extra[:4]=[card['image'],card['capacity'],card['applicants'],card['benefit']]
+   rows.append((link,title[:300],card['deadline'],*enrich(name,title,label,'',extra)))
+  errors.append(f'공개 목록 검증 {len(rows)}건 / 후보 {len(candidates)}건')
+  if not rows:errors.append('공개 카드의 제목·마감일·신청인원 동시 검증 실패')
+  return rows,errors
  browser_details=0
  for link,label in sorted(candidates.items(),key=lambda item: not bool(deadline(item[1])))[:60]:
   if not remaining():errors.append("TimeBudget");break
   try:
-   p=get(link);text=' '.join(p.text);d=platform_deadline(name,text) or platform_deadline(name,label)
+   p=get(link);text=' '.join(p.text);d=platform_deadline(name,text) if name=='디너의여왕' else (platform_deadline(name,text) or platform_deadline(name,label))
    if not d and os.environ.get('COLLECT_BROWSER')=='1' and name!='포블로그' and remaining() and browser_details<12:
     browser_details+=1
-    p=render_public(link,robots);text=' '.join(p.text);d=platform_deadline(name,text) or platform_deadline(name,label)
+    p=render_public(link,robots);text=' '.join(p.text);d=platform_deadline(name,text) if name=='디너의여왕' else (platform_deadline(name,text) or platform_deadline(name,label))
    title=campaign_title(name,p,label)
    if promotional(title):continue
    if not title:
@@ -326,11 +357,14 @@ def diagnose():
   name,base=item
   try:
    rows,errors=scan(name,base)
-   return {'platform':name,'valid_rows':len(rows),'diagnostics':errors,'samples':[{'url':r[0],'title':r[1],'deadline':r[2]} for r in rows[:3]]}
+   return {'platform':name,'valid_rows':len(rows),'diagnostics':errors,'samples':[{'url':r[0],'title':r[1],'deadline':r[2],'capacity':r[4],'applicants':r[5],'benefit':r[6],'fee':r[7],'region':r[8],'channel':r[9],'kind':r[10]} for r in rows[:5]],'quality':{'counts':sum(r[4] is not None and r[5] is not None for r in rows),'benefit':sum(bool(r[6]) for r in rows),'image':sum(bool(r[3]) for r in rows)}}
   except Exception as exc:
    return {'platform':name,'valid_rows':0,'diagnostics':[type(exc).__name__+': '+str(exc)[:300]],'samples':[]}
  with ThreadPoolExecutor(max_workers=3) as pool:
-  results=list(pool.map(check,SOURCES.items()))
+  selected=os.environ.get('COLLECT_DIAGNOSTIC_SOURCES','').strip()
+  names=[n.strip() for n in selected.split(',') if n.strip()] if selected else list(SOURCES)
+  if set(names)-SOURCES.keys():raise ValueError('unknown diagnostic source')
+  results=list(pool.map(check,[(n,SOURCES[n]) for n in dict.fromkeys(names)]))
  with open('collection-diagnostics.json','w',encoding='utf-8') as f:json.dump(results,f,ensure_ascii=False,indent=2)
  print(json.dumps(results,ensure_ascii=False,indent=2))
 if __name__=='__main__':
