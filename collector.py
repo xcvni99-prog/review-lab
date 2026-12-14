@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import datetime as dt, re, os, json, time, urllib.request as req, urllib.parse as up, urllib.robotparser as rp, urllib.error
 from html.parser import HTMLParser
 SOURCES={'리뷰노트':'https://www.reviewnote.co.kr/','레뷰':'https://www.revu.net/','디너의여왕':'https://dinnerqueen.net/','포포몬':'https://popomon.com/','미블':'https://mrblog.net/','포블로그':'https://4blog.net/','서울오빠':'https://seoulouba.co.kr/','리뷰플레이스':'https://reviewplace.co.kr/','클라우드리뷰':'https://cloudreview.co.kr/','아싸뷰':'https://assaview.co.kr/'}
-AGENT='ReviewLabCollector/0.3.7'
+AGENT='ReviewLabCollector/0.3.8'
 KST=dt.timezone(dt.timedelta(hours=9))
 class HTML(HTMLParser):
  def __init__(self):super().__init__();self.links=[];self.text=[];self.title=[];self.a=None;self.in_title=False;self.skip=0;self.meta={};self.scripts=[];self.script=None
@@ -97,15 +97,15 @@ def metadata(title,label,text,p,link):
  pair=re.search(r'신청\s*([0-9,]+)\s*/\s*(?:모집\s*)?([0-9,]+)\s*명',label+' '+text)
  if pair:applicants,capacity=[int(x.replace(',','')) for x in pair.groups()]
  benefit=''
- m=re.search(r'(?:제공\s*(?:내역|혜택|내용)|체험\s*혜택)\s*[:：]?\s*(.{2,180}?)(?=\s+(?:신청|모집|리뷰|미션|안내)|$)',text)
+ m=re.search(r'(?:제공\s*(?:내역|혜택|내용|상품|서비스)|체험\s*혜택)\s*[:：]?\s*(.{2,180}?)(?=\s+(?:신청|모집|리뷰|미션|안내)|$)',text)
  if m:benefit=m[1].strip()
  if not benefit:
-  m=re.search(r'(?:제공\s*(?:내역|혜택|내용)|체험\s*혜택)\s*[:：]?\s*(.{2,180}?)(?=\s+(?:신청|모집|리뷰|미션|안내)|$)',label)
+  m=re.search(r'(?:제공\s*(?:내역|혜택|내용|상품|서비스)|체험\s*혜택)\s*[:：]?\s*(.{2,180}?)(?=\s+(?:신청|모집|리뷰|미션|안내)|$)',label)
   if m:benefit=m[1].strip()
  fee=number(r'(?:원고료|현금|제작비)\s*[:：]?\s*([0-9,]+)\s*원')
  if fee is None:
-  m=re.search(r'(?:원고료|현금|제작비)\s*[:：]?\s*(\d+)\s*만원',label+' '+benefit)
-  if m:fee=int(m[1])*10000
+  m=re.search(r'(?:원고료|현금|제작비)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*만원',label+' '+benefit+' '+text)
+  if m:fee=round(float(m[1])*10000)
  region='';m=re.search(r'\[([^]]+)\]',title)
  if m and re.match(r'서울|경기|인천|부산|대구|대전|광주|울산|세종|강원|충[남북]|전[남북]|경[남북]|제주|창원|청주|춘천|화성|익산',m[1]):region=m[1]
  channels=[x for x,pattern in [('블로그','블로그'),('인스타그램','인스타|릴스'),('클립','클립'),('유튜브','유튜브')] if re.search(pattern,label[:100]+' '+title)]
@@ -222,14 +222,15 @@ def scan(name,base):
     else:link=up.urlunsplit((u.scheme,u.netloc,u.path.rstrip('/'),'',''))
     if link not in candidates or len(label)>len(candidates[link]):candidates[link]=label
  discover(root,base)
- if not candidates and os.environ.get('COLLECT_BROWSER')=='1' and name in PATTERNS and remaining():
+ if not candidates and os.environ.get('COLLECT_BROWSER')=='1' and name in PATTERNS and remaining() and robots.can_fetch(AGENT,base):
   try:
    discover(render_public(base,robots),base)
    print(name,'browser candidates',len(candidates),flush=True)
   except Exception as e:errors.append('Browser:'+type(e).__name__)
  for path in LISTS.get(name,[]):
   try:
-   link=canonical(base,path);visited.add(link);discover(get(link),link)
+   link=canonical(base,path);visited.add(link);before=len(candidates);discover(get(link),link)
+   if len(candidates)==before and not candidates and os.environ.get('COLLECT_BROWSER')=='1' and remaining() and robots.can_fetch(AGENT,link):discover(render_public(link,robots),link)
   except Exception as e:errors.append(type(e).__name__)
  while queue and len(visited)<8 and remaining():
   link=queue.pop(0);visited.add(link)
@@ -252,6 +253,8 @@ def scan(name,base):
    if d and title:rows.append((link,title[:300],d,*enrich(name,title,label,text,metadata(title,label,text,p,link))))
    print(json.dumps({'platform':name,'url':link,'title':title[:100],'deadline':d,'card':label[:500],'detail_excerpt':text[:1500]},ensure_ascii=False),flush=True)
   except Exception as e:errors.append(type(e).__name__);print(name,link,type(e).__name__,flush=True)
+ if not candidates:errors.append('공고 링크 미발견')
+ elif not rows:errors.append('모집 기간 또는 제목 검증 불충족')
  return rows,errors
 
 def collect():
@@ -261,13 +264,14 @@ def collect():
   name,base=item
   now=dt.datetime.now(dt.timezone.utc).isoformat();rows=[];started=time.monotonic()
   try:
-   rows,errors=scan(name,base);status='수집 성공' if rows else '공개 HTML 진단 완료 · 공고 미확인';status+=f' (페이지 오류 {len(errors)})' if errors else ''
+   rows,errors=scan(name,base);status='수집 성공' if rows else '공개 HTML 진단 완료 · 공고 미확인';status+=(' · '+', '.join(dict.fromkeys(errors))[:250]) if errors else ''
   except Exception as e:status='수집 보류: '+type(e).__name__+(f' HTTP {e.code}' if isinstance(e,urllib.error.HTTPError) else '')
   return name,now,rows,status,round(time.monotonic()-started)
  with ThreadPoolExecutor(max_workers=3) as pool:
   selected=os.environ.get('COLLECT_SOURCE','').strip()
   if selected and selected not in SOURCES:raise ValueError('unknown source')
-  results=list(pool.map(run,[(k,v) for k,v in SOURCES.items() if not selected or k==selected]))
+  with db() as c:disabled={r['source'] for r in c.execute('SELECT source FROM collection_settings WHERE enabled=0').fetchall()}
+  results=list(pool.map(run,[(k,v) for k,v in SOURCES.items() if k not in disabled and (not selected or k==selected)]))
  for name,now,rows,status,seconds in results:
   with db() as c:
    for link,title,d,*extra in rows:c.execute('INSERT INTO external_campaigns(source,url,title,deadline,first_seen,last_seen,image,capacity,applicants,benefit,fee,region,channel,kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET title=excluded.title,deadline=excluded.deadline,last_seen=excluded.last_seen,image=COALESCE(NULLIF(excluded.image,\'\'),external_campaigns.image),capacity=COALESCE(excluded.capacity,external_campaigns.capacity),applicants=COALESCE(excluded.applicants,external_campaigns.applicants),benefit=COALESCE(NULLIF(excluded.benefit,\'\'),external_campaigns.benefit),fee=COALESCE(excluded.fee,external_campaigns.fee),region=COALESCE(NULLIF(excluded.region,\'\'),external_campaigns.region),channel=COALESCE(NULLIF(excluded.channel,\'\'),external_campaigns.channel),kind=COALESCE(NULLIF(excluded.kind,\'\'),external_campaigns.kind)',(name,link,title,d,now,now,*extra))

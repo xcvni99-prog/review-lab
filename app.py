@@ -40,16 +40,19 @@ with db() as c:
  c.execute("CREATE TABLE IF NOT EXISTS collection_metrics(source TEXT,checked TEXT,seconds INTEGER,saved INTEGER)")
 # Additive migration; existing campaign rows remain intact.
 with db() as c:
- columns=['image TEXT','capacity INTEGER','applicants INTEGER','benefit TEXT','fee INTEGER','region TEXT','channel TEXT','kind TEXT']
+ columns=['hidden INTEGER NOT NULL DEFAULT 0','image TEXT','capacity INTEGER','applicants INTEGER','benefit TEXT','fee INTEGER','region TEXT','channel TEXT','kind TEXT']
  if DATABASE_URL:
   for col in columns:c.execute('ALTER TABLE external_campaigns ADD COLUMN IF NOT EXISTS '+col)
  else:
   existing={r[1] for r in c.execute('PRAGMA table_info(external_campaigns)').fetchall()}
   for col in columns:
    if col.split()[0] not in existing:c.execute('ALTER TABLE external_campaigns ADD COLUMN '+col)
+with db() as c:
+ c.execute("CREATE TABLE IF NOT EXISTS collection_settings(source TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1)")
+ c.execute("CREATE INDEX IF NOT EXISTS external_deadline_idx ON external_campaigns(deadline)")
 PAGE='''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>체험단 설계소</title><style>
 *{box-sizing:border-box}body{margin:0;color:#20232d;font:15px 'NanumSquare', 'Malgun Gothic',system-ui,sans-serif;background:#fafafa}a{color:inherit;text-decoration:none}a:hover{color:#8c642d}header{height:70px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:white;border-bottom:1px solid #e9e3ed;gap:20px}header b{font-size:23px}nav{display:flex;gap:24px;align-items:center}aside{width:235px;padding:24px 18px;background:#fff;min-height:calc(100vh - 70px)}aside a{display:block;padding:12px;border-radius:9px;margin:4px 0}aside a:hover,aside a.active{background:#ffedb9}aside small{display:block;margin:24px 0 8px;color:#777} .shell{display:flex}main{flex:1;min-width:0;padding:32px;background:linear-gradient(115deg,#fff4db 0%,#fce9e8 45%,#dce5fa 100%);min-height:calc(100vh - 70px)}section,.panel{background:#ffffffed;border:1px solid #fff;border-radius:15px;padding:22px;margin:16px 0}input,select,button,textarea{font:inherit;padding:12px;border:1px solid #e0dce5;border-radius:9px;margin:5px;max-width:100%;background:white}button,.btn{background:#20232d;color:white;cursor:pointer;border:0;padding:12px 20px;border-radius:9px;display:inline-block}.btn:hover{color:white;background:#393a45}.light{background:white;color:#20232d;border:1px solid #ddd}.light:hover{color:#20232d;background:#fff3d2}label{display:block}small{color:#68636d}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.grid section{margin:0}h1{font-size:32px}h2{font-size:22px}.hero{display:grid;grid-template-columns:1fr 1fr;gap:25px;align-items:center;padding:12px 0 20px}.hero h1{font-size:clamp(32px,4vw,58px);margin:10px 0}.hero em{color:#92652f;font-style:normal}.hero p{line-height:1.8}.features{display:grid;grid-template-columns:1fr 1fr;gap:12px}.features a{background:#ffffffed;border-radius:15px;padding:20px}.features strong{display:block;margin-bottom:8px}.search{display:flex;gap:8px;background:white;padding:8px;border-radius:14px}.search input{flex:1;min-width:0;border:0}.filters{display:flex;flex-wrap:wrap}.campaign{display:flex;align-items:center;gap:16px;padding:15px 4px;border-bottom:1px solid #eee;flex-wrap:wrap}.campaign strong{flex:1;min-width:180px}.tag{background:#ffedb9;padding:6px 12px;border-radius:9px}.muted{color:#666}.tabs{display:flex;gap:14px;flex-wrap:wrap;margin:15px 0}.tabs a{padding:8px 12px;border-radius:8px;background:#fff9}.tabs .active{background:#20232d;color:white}.benefits{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.benefits div{padding:8px}.benefits b{display:block;margin-bottom:6px}@media(max-width:900px){aside{display:none}header{height:auto;flex-wrap:wrap;padding:15px}nav{flex-wrap:wrap;gap:12px}main{padding:18px}.hero{grid-template-columns:1fr}.benefits{grid-template-columns:1fr 1fr}}@media(max-width:480px){.features{grid-template-columns:1fr}.benefits{grid-template-columns:1fr}}
-</style></head><body><header><a href="/"><b>✦ 체험단 설계소</b></a><nav><a href="/">홈</a><a href="/#search">체험단 찾기</a><a href="/external">외부 체험단</a><a href="/reviewers">리뷰어 매칭</a><a href="/advertiser">광고주 센터</a><a href="/plans">요금제</a><a href="/guide">사용 가이드</a></nav><div>{% if u %}<a href="/profile">{{u.name}}님</a>　{% if is_admin %}<a href="/admin/collection">관리자 수집 관리</a>　{% endif %}<a href="/logout">로그아웃</a>{% else %}<a class="btn light" href="/login">로그인</a> <a class="btn" href="/register">회원가입</a>{% endif %}</div></header><div class="shell"><aside><b>체험단 설계소</b><small>MAIN</small><a href="/">홈</a><a href="/#search">체험단 찾기</a><a href="/external">외부 체험단</a><a href="/reviewers">리뷰어 찾기</a><a href="/advertiser">광고주 센터</a><small>MY</small><a href="/profile">프로필 관리</a><a href="/#offers">받은 제안</a>{% if is_admin %}<small>ADMIN · 관리자</small><a href="/admin/collection" {% if request.path == "/admin/collection" %}class="active"{% endif %}>수집 관리</a>{% endif %}<small>SUPPORT</small><a href="/guide">이용 가이드</a><section><b>{{u.plan if u else 'FREE'}}</b><p>더 많은 협업 기회</p><a class="btn" href="/plans">요금제 보기</a></section></aside><main>{{ body|safe }}</main></div></body></html>'''
+</style></head><body><header><a href="/"><b>✦ 체험단 설계소</b></a><nav><a href="/">홈</a><a href="/#search">체험단 찾기</a><a href="/external">외부 체험단</a><a href="/reviewers">리뷰어 매칭</a><a href="/advertiser">광고주 센터</a><a href="/plans">요금제</a><a href="/guide">사용 가이드</a></nav><div>{% if u %}<a href="/profile">{{u.name}}님</a>　{% if is_admin %}<a href="/admin/collection">관리자 수집 관리</a>　{% endif %}<a href="/logout">로그아웃</a>{% else %}<a class="btn light" href="/login">로그인</a> <a class="btn" href="/register">회원가입</a>{% endif %}</div></header><div class="shell"><aside><b>체험단 설계소</b><small>MAIN</small><a href="/">홈</a><a href="/#search">체험단 찾기</a><a href="/external">외부 체험단</a><a href="/reviewers">리뷰어 찾기</a><a href="/advertiser">광고주 센터</a><small>MY</small><a href="/profile">프로필 관리</a><a href="/#offers">받은 제안</a>{% if is_admin %}<small>ADMIN · 관리자</small><a href="/admin/collection" {% if request.path == "/admin/collection" %}class="active"{% endif %}>수집 관리</a><a href="/admin/campaigns">공고 관리</a>{% endif %}<small>SUPPORT</small><a href="/guide">이용 가이드</a><section><b>{{u.plan if u else 'FREE'}}</b><p>더 많은 협업 기회</p><a class="btn" href="/plans">요금제 보기</a></section></aside><main>{{ body|safe }}</main></div></body></html>'''
 def user():
  with db() as c:return c.execute('SELECT * FROM users WHERE id=?',(session.get('uid'),)).fetchone()
 def admin_allowed(u):
@@ -158,7 +161,7 @@ def external():
  import datetime as dt
  kst=dt.timezone(dt.timedelta(hours=9));today=dt.datetime.now(kst).date()
  q=request.args.get('q','').strip()[:100];source=request.args.get('source','');mode=request.args.get('mode','all');region=request.args.get('region','')[:50];channel=request.args.get('channel','');kind=request.args.get('kind','');tab=request.args.get('tab','all')
- sql="SELECT * FROM external_campaigns WHERE deadline>=? AND title NOT LIKE '%파트너스 포스팅 이벤트%' AND title NOT LIKE '%회원가입 이벤트%' AND title NOT LIKE '%연말 결산%'";args=[today.isoformat()]
+ sql="SELECT * FROM external_campaigns WHERE hidden=0 AND deadline>=? AND title NOT LIKE '%파트너스 포스팅 이벤트%' AND title NOT LIKE '%회원가입 이벤트%' AND title NOT LIKE '%연말 결산%'";args=[today.isoformat()]
  for field,value in [('title',q),('region',region),('channel',channel)]:
   if value:sql+=' AND '+field+' LIKE ?';args.append('%'+value+'%')
  for field,value in [('source',source),('kind',kind)]:
@@ -174,7 +177,7 @@ def external():
  with db() as c:
   total=c.execute('SELECT COUNT(*) AS n FROM ('+sql+') AS filtered',args).fetchone()['n']
   rows=[dict(r) for r in c.execute(sql+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[size,(page_no-1)*size]).fetchall()];statuses=[dict(r) for r in c.execute('SELECT * FROM collection_status ORDER BY source').fetchall()]
-  counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) AS n FROM external_campaigns WHERE deadline>=? AND title NOT LIKE '%파트너스 포스팅 이벤트%' AND title NOT LIKE '%회원가입 이벤트%' AND title NOT LIKE '%연말 결산%' GROUP BY source",(today.isoformat(),)).fetchall()}
+  counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) AS n FROM external_campaigns WHERE hidden=0 AND deadline>=? AND title NOT LIKE '%파트너스 포스팅 이벤트%' AND title NOT LIKE '%회원가입 이벤트%' AND title NOT LIKE '%연말 결산%' GROUP BY source",(today.isoformat(),)).fetchall()}
  for r in rows:
   r['days']=(dt.date.fromisoformat(r['deadline'])-today).days
   r['ratio']=round(r['applicants']/r['capacity'],1) if r['applicants'] is not None and r['capacity'] else None
@@ -192,8 +195,8 @@ def admin_collection():
   import datetime as dt
   today=dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date().isoformat()
   quality=c.execute("""SELECT source,COUNT(*) AS total,
-   SUM(CASE WHEN deadline>=? THEN 1 ELSE 0 END) AS active,
-   SUM(CASE WHEN deadline<? THEN 1 ELSE 0 END) AS expired,
+   SUM(CASE WHEN deadline>=? AND hidden=0 THEN 1 ELSE 0 END) AS active,
+   SUM(CASE WHEN deadline<? THEN 1 ELSE 0 END) AS expired, SUM(hidden) AS hidden,
    SUM(CASE WHEN image IS NOT NULL AND image<>'' THEN 1 ELSE 0 END) AS images,
    SUM(CASE WHEN capacity>0 AND applicants>=0 THEN 1 ELSE 0 END) AS counts,
    SUM(CASE WHEN benefit IS NOT NULL AND benefit<>'' THEN 1 ELSE 0 END) AS benefits,
@@ -201,10 +204,46 @@ def admin_collection():
    SUM(CASE WHEN region IS NOT NULL AND region<>'' THEN 1 ELSE 0 END) AS regions
    FROM external_campaigns GROUP BY source ORDER BY source""",(today,today)).fetchall()
   quality=[dict(r) for r in quality]
+  from collector import SOURCES
+  settings={r['source']:r['enabled'] for r in c.execute('SELECT * FROM collection_settings').fetchall()}
+  platforms=[dict(source=k,enabled=settings.get(k,1)) for k in SOURCES]
   metrics=c.execute('SELECT * FROM collection_metrics ORDER BY checked DESC LIMIT 100').fetchall()
   stats={}
   for r in metrics:
    a=stats.setdefault(r['source'],[0,0,0]);a[0]+=1;a[1]+=int(r['saved']>0);a[2]+=r['seconds']
   stats=[dict(source=k,runs=v[0],rate=round(100*v[1]/v[0],1),seconds=round(v[2]/v[0])) for k,v in sorted(stats.items())]
- return page('<h1>관리자 수집 관리</h1><section><h2>최근 수집 성능 (최대 100회 플랫폼 실행)</h2>{% for x in stats %}<p>{{x.source}} · {{x.runs}}회 · 공고 확보율 {{x.rate}}% · 평균 {{x.seconds}}초</p><progress max="100" value="{{x.rate}}"></progress>{% else %}<p>새 수집 실행 후 표시됩니다.</p>{% endfor %}</section><section><h2>플랫폼별 데이터 품질 (전체 저장 공고 기준)</h2>{% for q in quality %}<p><b>{{q.source}}</b> · 전체 {{q.total}} · 모집 중 {{q.active}} · 종료 {{q.expired}}</p><p>이미지 {{q.images}} / 인원 {{q.counts}} / 혜택 {{q.benefits}} / 원고료 {{q.fees}} / 지역 {{q.regions}} (각 {{q.total}}건 기준)</p>{% else %}<p>저장 공고 없음</p>{% endfor %}</section><section><h2>최근 플랫폼 상태</h2>{% for r in rows %}<p>{{r.source}} · {{r.count}}건 · {{r.status}} · {{r.checked}}</p>{% endfor %}</section><section><h2>최근 실행 기록 (UTC)</h2>{% for r in history %}<p>{{r.source}} · {{r.count}}건 · {{r.status}} · {{r.checked}}</p>{% endfor %}</section><a class="btn" href="https://github.com/xcvni99-prog/review-lab/actions/workflows/collect.yml">GitHub 수집 재실행</a>',rows=rows,history=history,quality=quality,stats=stats)
+ return page('<h1>관리자 수집 관리</h1><div class="tabs"><a href="/admin/campaigns">공고 관리</a></div><section><h2>플랫폼별 수집 설정</h2><div class="grid">{% for p in platforms %}<section><b>{{p.source}}</b><p>{{"수집 활성" if p.enabled else "수집 중지"}}</p><form method="post" action="/admin/source"><input type="hidden" name="csrf" value="{{token}}"><input type="hidden" name="source" value="{{p.source}}"><button name="enabled" value="{{0 if p.enabled else 1}}">{{"중지" if p.enabled else "활성화"}}</button></form></section>{% endfor %}</div></section><section><h2>최근 수집 성능 (최대 100회 플랫폼 실행)</h2><div class="grid">{% for x in stats %}<section><p>{{x.source}} · {{x.runs}}회 · 공고 확보율 {{x.rate}}% · 평균 {{x.seconds}}초</p><progress max="100" value="{{x.rate}}"></progress></section>{% else %}<p>새 수집 실행 후 표시됩니다.</p>{% endfor %}</div></section><section><h2>플랫폼별 데이터 품질 (전체 저장 공고 기준)</h2>{% for q in quality %}<p><b>{{q.source}}</b> · 전체 {{q.total}} · 모집 중 {{q.active}} · 종료 {{q.expired}} · 숨김 {{q.hidden}}</p><p>이미지 {{q.images}} / 인원 {{q.counts}} / 혜택 {{q.benefits}} / 원고료 {{q.fees}} / 지역 {{q.regions}} (각 {{q.total}}건 기준)</p>{% else %}<p>저장 공고 없음</p>{% endfor %}</section><section><h2>최근 플랫폼 상태</h2>{% for r in rows %}<p>{{r.source}} · {{r.count}}건 · {{r.status}} · {{r.checked}}</p>{% endfor %}</section><section><h2>최근 실행 기록 (UTC)</h2>{% for r in history %}<p>{{r.source}} · {{r.count}}건 · {{r.status}} · {{r.checked}}</p>{% endfor %}</section><a class="btn" href="https://github.com/xcvni99-prog/review-lab/actions/workflows/collect.yml">GitHub 수집 재실행</a>',rows=rows,history=history,quality=quality,stats=stats,platforms=platforms)
+
+@app.post('/admin/source')
+def admin_source():
+ if not admin_allowed(require()):abort(403)
+ from collector import SOURCES
+ source=request.form.get('source'); enabled=request.form.get('enabled')
+ if source not in SOURCES or enabled not in ('0','1'):abort(400)
+ with db() as c:c.execute('INSERT INTO collection_settings(source,enabled) VALUES(?,?) ON CONFLICT(source) DO UPDATE SET enabled=excluded.enabled',(source,int(enabled)))
+ return redirect('/admin/collection',code=303)
+@app.route('/admin/campaigns',methods=['GET','POST'])
+def admin_campaigns():
+ if not admin_allowed(require()):abort(403)
+ import datetime as dt
+ from collector import SOURCES
+ from urllib.parse import urlencode
+ today=dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date().isoformat()
+ if request.method=='POST':
+  action=request.form.get('hidden')
+  if action not in ('0','1'):abort(400)
+  with db() as c:c.execute('UPDATE external_campaigns SET hidden=? WHERE url=?',(int(action),request.form.get('url','')))
+  return redirect('/admin/campaigns?'+urlencode(request.args.to_dict()),code=303)
+ q=request.args.get('q','')[:100];source=request.args.get('source','');state=request.args.get('state','all');n=max(1,request.args.get('page',1,type=int));args=[];sql=' FROM external_campaigns WHERE 1=1'
+ if q:sql+=' AND title LIKE ?';args.append('%'+q+'%')
+ if source in SOURCES:sql+=' AND source=?';args.append(source)
+ if state=='active':sql+=' AND hidden=0 AND deadline>=?';args.append(today)
+ if state=='expired':sql+=' AND deadline<?';args.append(today)
+ if state=='hidden':sql+=' AND hidden=1'
+ with db() as c:
+  total=c.execute('SELECT COUNT(*) AS n'+sql,args).fetchone()['n']
+  rows=c.execute('SELECT *'+sql+' ORDER BY deadline DESC,url LIMIT ? OFFSET ?',args+[30,(n-1)*30]).fetchall()
+ def link(i):return '/admin/campaigns?'+urlencode({**request.args.to_dict(),'page':i})
+ return page('''<h1>관리자 공고 관리</h1><a class="btn light" href="/admin/collection">수집 관리</a><section><form><input name="q" value="{{q}}" placeholder="공고명 검색"><select name="source"><option value="">전체 플랫폼</option>{% for s in sources %}<option {% if source==s %}selected{% endif %}>{{s}}</option>{% endfor %}</select><select name="state">{% for k,v in [('all','전체'),('active','모집 중'),('expired','모집 종료'),('hidden','숨김')] %}<option value="{{k}}" {% if state==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select><button>검색</button></form><p>{{total}}건</p>{% for r in rows %}<div class="campaign"><strong>{{r.title}}<br><small>{{r.source}} · {{r.deadline}} · {{'숨김' if r.hidden else ('종료' if r.deadline<today else '모집 중')}}</small></strong><a href="{{r.url}}" target="_blank" rel="noopener noreferrer">원본</a><form method="post"><input type="hidden" name="csrf" value="{{token}}"><input type="hidden" name="url" value="{{r.url}}"><button name="hidden" value="{{0 if r.hidden else 1}}">{{'복원' if r.hidden else '숨김'}}</button></form></div>{% else %}<p>공고 없음</p>{% endfor %}<div class="tabs">{% if prev %}<a href="{{prev}}">이전</a>{% endif %}{% if nxt %}<a href="{{nxt}}">다음</a>{% endif %}</div></section>''',rows=rows,q=q,source=source,state=state,sources=SOURCES,today=today,total=total,prev=link(n-1) if n>1 else None,nxt=link(n+1) if n*30<total else None)
+
 if __name__=='__main__':app.run(host='0.0.0.0',port=int(os.environ.get('PORT',5000)))
