@@ -83,3 +83,28 @@ def test_favorite_and_sort(service):
  assert c.post('/external/favorite',data={'csrf':token(c),'url':url,'remove':'1'}).status_code==303
  assert '관심테스트' not in c.get('/external?tab=saved').get_data(as_text=True)
  assert c.post('/external/favorite',data={'url':url}).status_code==403
+
+
+def test_v04_integrated_search_and_collection(service):
+ from collection_store import save_collection
+ c=service.app.test_client();login(c)
+ url='https://cloudreview.co.kr/campaign/detail/123'
+ expired='https://cloudreview.co.kr/campaign/detail/124'
+ now='2026-12-14T01:00:00+00:00'
+ rows=[(url,'통합검증 공고','2099-01-01','',4,2,'식사권',1000,'서울','블로그','방문형'),(expired,'종료검증 공고','2000-01-01','',None,None,'',None,'','','')]
+ with service.db() as db:
+  _,first=save_collection(db,'클라우드리뷰',now,rows,'수집 성공',1,{'reason':'실제 저장 검증','candidates':2,'valid':2,'detail_access':2,'list_access':1})
+  _,second=save_collection(db,'클라우드리뷰',now,rows,'수집 성공',1,{'reason':'실제 저장 검증','candidates':2,'valid':2,'detail_access':2,'list_access':1})
+  assert first['new']==2 and second['new']==0 and second['updated']==2
+  assert db.execute('SELECT COUNT(*) AS n FROM external_campaigns').fetchone()['n']==2
+  uid=db.execute('SELECT id FROM users WHERE email=?',('admin@example.test',)).fetchone()['id']
+  db.execute('INSERT INTO external_favorites(uid,url) VALUES(?,?)',(uid,expired))
+ page=c.get('/external?q=서울+식사권&source=클라우드리뷰&kind=방문형&mode=fee').get_data(as_text=True)
+ assert '통합검증 공고' in page and '종료검증 공고' not in page
+ assert '종료검증 공고' in c.get('/external?tab=saved&status=expired').get_data(as_text=True)
+ response=c.post('/external/favorite',data={'csrf':token(c),'url':url,'filter_q':'식사권','filter_source':'클라우드리뷰','filter_mode':'fee'})
+ assert response.status_code==303 and 'mode=fee' in response.location and 'q=' in response.location
+ report=c.get('/admin/collection').get_data(as_text=True)
+ assert '최근 수집 진단' in report and '실제 저장 검증' in report
+ missing=c.get('/admin/campaigns?state=incomplete').get_data(as_text=True)
+ assert '종료검증 공고' in missing and '통합검증 공고' not in missing
