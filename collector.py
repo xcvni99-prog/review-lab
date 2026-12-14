@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import datetime as dt, re, os, json, time, urllib.request as req, urllib.parse as up, urllib.robotparser as rp, urllib.error
 from html.parser import HTMLParser
 SOURCES={'리뷰노트':'https://www.reviewnote.co.kr/','레뷰':'https://www.revu.net/','디너의여왕':'https://dinnerqueen.net/','포포몬':'https://popomon.com/','미블':'https://mrblog.net/','포블로그':'https://4blog.net/','서울오빠':'https://seoulouba.co.kr/','리뷰플레이스':'https://reviewplace.co.kr/','클라우드리뷰':'https://cloudreview.co.kr/','아싸뷰':'https://assaview.co.kr/'}
-AGENT='ReviewLabCollector/0.3.2'
+AGENT='ReviewLabCollector/0.3.3'
 KST=dt.timezone(dt.timedelta(hours=9))
 class HTML(HTMLParser):
  def __init__(self):super().__init__();self.links=[];self.text=[];self.title=[];self.a=None;self.in_title=False;self.skip=0;self.meta={}
@@ -87,26 +87,59 @@ class NoRedirect(req.HTTPRedirectHandler):
  def redirect_request(self,*args,**kwargs):return None
 opener=req.build_opener(NoRedirect())
 def fetch(url):
- with opener.open(req.Request(url,headers={'User-Agent':AGENT}),timeout=12) as r:return r.read(1500000).decode(r.headers.get_content_charset() or 'utf-8','replace')
+ for attempt in range(2):
+  try:
+   with opener.open(req.Request(url,headers={'User-Agent':AGENT}),timeout=10) as r:return r.read(1500000).decode(r.headers.get_content_charset() or 'utf-8','replace')
+  except urllib.error.HTTPError as e:
+   if e.code not in (500,502,503,504) or attempt:raise
+  except (TimeoutError,urllib.error.URLError):
+   if attempt:raise
+  time.sleep(3)
+
+def pagination(url,href,label):
+ u=up.urlsplit(url);v=up.urlsplit(canonical(url,href))
+ if v.scheme!='https' or v.hostname!=u.hostname or v.path!=u.path:return None
+ a=up.parse_qs(u.query);b=up.parse_qs(v.query)
+ keys={'page','p','pageNo','pageNum','pageIndex','pg','offset'}
+ changed={k for k in a.keys()|b.keys() if a.get(k)!=b.get(k)}
+ if changed and changed<=keys and all(re.fullmatch(r'\d{1,5}',x) for k in changed for x in b.get(k,[])) and any(k in b for k in changed):return v.geturl()
+ return None
+
 def scan(name,base):
- robots=rp.RobotFileParser();robots.parse(fetch(up.urljoin(base,'/robots.txt')).splitlines());host=up.urlsplit(base).hostname
+ robots=rp.RobotFileParser();host=up.urlsplit(base).hostname
+ try:robots.parse(fetch(up.urljoin(base,'/robots.txt')).splitlines())
+ except urllib.error.HTTPError as e:
+  if e.code==404:robots.parse(['User-agent: *','Disallow:'])
+  else:raise
+ started=time.monotonic();budget=420
+ def remaining():return time.monotonic()-started<budget
  def get(url):
+  if not remaining():raise TimeoutError('platform budget')
   if not robots.can_fetch(AGENT,url):raise ValueError('robots disallowed')
   time.sleep(max(2,robots.crawl_delay(AGENT) or 0));return parse(fetch(url))
- root=get(base); candidates={};errors=[];rows=[]
+ root=get(base); candidates={};errors=[];rows=[];visited={base};queue=[]
  def discover(p,url):
   for href,label in p.links:
    try:link=canonical(url,href);u=up.urlsplit(link)
    except ValueError:continue
+   nxt=pagination(url,href,label)
+   if nxt and nxt not in visited and nxt not in queue:queue.append(nxt)
    if u.scheme=='https' and u.hostname==host and detail(name,link):
+    if name=='아싸뷰':link=up.urlunsplit((u.scheme,u.netloc,u.path,'cp_id='+up.parse_qs(u.query)['cp_id'][0],''))
+    else:link=up.urlunsplit((u.scheme,u.netloc,u.path.rstrip('/'),'',''))
     if link not in candidates or len(label)>len(candidates[link]):candidates[link]=label
  discover(root,base)
  for path in LISTS.get(name,[]):
   try:
-   link=canonical(base,path);discover(get(link),link)
+   link=canonical(base,path);visited.add(link);discover(get(link),link)
   except Exception as e:errors.append(type(e).__name__)
- print(json.dumps({'platform':name,'detail_candidates':len(candidates)},ensure_ascii=False),flush=True)
- for link,label in list(candidates.items())[:30]:
+ while queue and len(visited)<8 and remaining():
+  link=queue.pop(0);visited.add(link)
+  try:discover(get(link),link)
+  except Exception as e:errors.append(type(e).__name__)
+ print(json.dumps({'platform':name,'list_pages':len(visited),'detail_candidates':len(candidates)},ensure_ascii=False),flush=True)
+ for link,label in sorted(candidates.items(),key=lambda item: not bool(deadline(item[1])))[:60]:
+  if not remaining():errors.append("TimeBudget");break
   try:
    p=get(link);text=' '.join(p.text);d=deadline(label) or deadline(text)
    title=p.meta.get('og:title') or ' '.join(p.title)
@@ -132,10 +165,13 @@ def collect():
   except Exception as e:status='수집 보류: '+type(e).__name__
   return name,now,rows,status
  with ThreadPoolExecutor(max_workers=3) as pool:
-  results=list(pool.map(run,SOURCES.items()))
+  selected=os.environ.get('COLLECT_SOURCE','').strip()
+  if selected and selected not in SOURCES:raise ValueError('unknown source')
+  results=list(pool.map(run,[(k,v) for k,v in SOURCES.items() if not selected or k==selected]))
  for name,now,rows,status in results:
   with db() as c:
    for link,title,d,*extra in rows:c.execute('INSERT INTO external_campaigns(source,url,title,deadline,first_seen,last_seen,image,capacity,applicants,benefit,fee,region,channel,kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET title=excluded.title,deadline=excluded.deadline,last_seen=excluded.last_seen,image=excluded.image,capacity=excluded.capacity,applicants=excluded.applicants,benefit=excluded.benefit,fee=excluded.fee,region=excluded.region,channel=excluded.channel,kind=excluded.kind',(name,link,title,d,now,now,*extra))
+   c.execute('INSERT INTO collection_runs(source,checked,status,count) VALUES(?,?,?,?)',(name,now,status,len(rows)))
    c.execute('INSERT INTO collection_status(source,checked,status,count) VALUES(?,?,?,?) ON CONFLICT(source) DO UPDATE SET checked=excluded.checked,status=excluded.status,count=excluded.count',(name,now,status,len(rows)))
   print(name,len(rows),status,flush=True)
 if __name__=='__main__':collect()
