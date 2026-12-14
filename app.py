@@ -15,7 +15,7 @@ class PG:
  def __init__(self,c):self.c=c
  def execute(self,q,args=()):
   q=q.replace("strftime('%Y-%m',created)=strftime('%Y-%m','now')","to_char(created,'YYYY-MM')=to_char(CURRENT_TIMESTAMP,'YYYY-MM')")
-  return self.c.execute(q.replace('?', '%s'),args)
+  return self.c.execute(q.replace('%', '%%').replace('?', '%s'),args)
 @contextmanager
 def db():
  if DATABASE_URL:
@@ -140,5 +140,5 @@ def external():
  order='deadline ASC' if mode=='closing' else 'first_seen DESC'
  with db() as c:
   rows=c.execute(sql+' ORDER BY '+order+' LIMIT 200',args).fetchall();statuses=c.execute('SELECT * FROM collection_status ORDER BY source').fetchall()
- return page('''<h1>외부 체험단 통합검색</h1><section><form method="get"><input name="q" value="{{q}}" placeholder="체험단 검색"><select name="source"><option value="">전체 플랫폼</option>{% for s in statuses %}<option {% if source==s.source %}selected{% endif %}>{{s.source}}</option>{% endfor %}</select><select name="mode"><option value="all">최근 발견순</option><option value="closing" {% if mode=='closing' %}selected{% endif %}>마감 임박순</option></select><button>검색</button></form></section><section>{% for r in rows %}<div class="campaign"><span class="tag">{{r.source}}</span><strong>{{r.title}}</strong><span>마감 {{r.deadline}}</span><a class="btn light" href="{{r.url}}" target="_blank" rel="noopener noreferrer">원본 공고</a></div>{% else %}<p>수집된 모집 공고가 없습니다.</p>{% endfor %}</section><section><h2>수집 현황</h2>{% for s in statuses %}<p>{{s.source}} · {{s.status}} · {{s.count}}건 · {{s.checked}}</p>{% else %}<p>아직 자동 수집이 실행되지 않았습니다.</p>{% endfor %}</section>''',rows=rows,statuses=statuses,q=q,source=source,mode=mode)
+ return page('''<h1>외부 체험단 통합검색</h1><section><form method="get"><input name="q" value="{{q}}" placeholder="체험단 검색"><select name="source"><option value="">전체 플랫폼</option>{% for s in statuses %}<option {% if selected_source==s.source %}selected{% endif %}>{{s.source}}</option>{% endfor %}</select><select name="mode"><option value="all">최근 발견순</option><option value="closing" {% if mode=='closing' %}selected{% endif %}>마감 임박순</option></select><button>검색</button></form></section><section>{% for r in rows %}<div class="campaign"><span class="tag">{{r.source}}</span><strong>{{r.title}}</strong><span>마감 {{r.deadline}}</span><a class="btn light" href="{{r.url}}" target="_blank" rel="noopener noreferrer">원본 공고</a></div>{% else %}<p>수집된 모집 공고가 없습니다.</p>{% endfor %}</section><section><h2>수집 현황</h2>{% for s in statuses %}<p>{{s.source}} · {{s.status}} · {{s.count}}건 · {{s.checked}}</p>{% else %}<p>아직 자동 수집이 실행되지 않았습니다.</p>{% endfor %}</section>''',rows=rows,statuses=statuses,q=q,selected_source=source,mode=mode)
 if __name__=='__main__':app.run(host='0.0.0.0',port=int(os.environ.get('PORT',5000)))
