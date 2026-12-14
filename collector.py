@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import datetime as dt, re, os, json, time, urllib.request as req, urllib.parse as up, urllib.robotparser as rp, urllib.error
 from html.parser import HTMLParser
 SOURCES={'리뷰노트':'https://www.reviewnote.co.kr/','레뷰':'https://www.revu.net/','디너의여왕':'https://dinnerqueen.net/','포포몬':'https://popomon.com/','미블':'https://mrblog.net/','포블로그':'https://4blog.net/','서울오빠':'https://seoulouba.co.kr/','리뷰플레이스':'https://reviewplace.co.kr/','클라우드리뷰':'https://cloudreview.co.kr/','아싸뷰':'https://assaview.co.kr/'}
-AGENT='ReviewLabCollector/0.3.6'
+AGENT='ReviewLabCollector/0.3.7'
 KST=dt.timezone(dt.timedelta(hours=9))
 class HTML(HTMLParser):
  def __init__(self):super().__init__();self.links=[];self.text=[];self.title=[];self.a=None;self.in_title=False;self.skip=0;self.meta={};self.scripts=[];self.script=None
@@ -50,7 +50,7 @@ def deadline(text, today=None):
 
 def canonical(base,href):
  u=up.urlsplit(up.urljoin(base,href));return up.urlunsplit((u.scheme,u.netloc,up.quote(u.path,safe='/:%'),up.quote(u.query,safe='=&%+;:/?'),''))
-PATTERNS={'리뷰노트':r'/campaigns/\d+/?','디너의여왕':r'/taste/\d+/?','포블로그':r'/campaign/\d+/?','아싸뷰':r'/campaign\.php'}
+PATTERNS={'리뷰노트':r'/campaigns/\d+/?','디너의여왕':r'/taste/\d+/?','포블로그':r'/campaign/\d+/?','아싸뷰':r'/campaign\.php','레뷰':r'/campaigns?/\d+/?','포포몬':r'/campaigns?/\d+/?','클라우드리뷰':r'/campaigns?/\d+/?'}
 LISTS={'리뷰노트':['/campaigns?s=endingSoon','/campaigns?s=popular'],'디너의여왕':['/taste','/taste?ct=기자단'],'포블로그':['/list/all','/list/all/reporter'],'아싸뷰':['/campaign_list.php','/campaign_list.php?type=area','/campaign_list.php?type=product','/campaign_list.php?type=reporter']}
 def detail(name,url):
  u=up.urlsplit(url)
@@ -83,7 +83,7 @@ def campaign_title(name,p,label):
   m=re.search(r'(?:공고명|캠페인명|체험단명)\s*[:：]\s*(.{3,150}?)(?=\s+(?:신청|모집|마감)|$)',label)
   if m:title=m[1].strip()
  if name=='아싸뷰' and '간편한 체험단' in title:return ''
- if title in SOURCES:return ''
+ if title in SOURCES or (name in ('레뷰','포포몬','클라우드리뷰') and (not title or title.lower() in ('revu','popomon','cloudreview'))):return ''
  return title or card_title(name,label)
 
 def metadata(title,label,text,p,link):
@@ -193,7 +193,8 @@ def render_public(url, robots):
    page=context.new_page()
    response=page.goto(url,wait_until='domcontentloaded',timeout=15000)
    if response is None or response.status>=400:raise RuntimeError('browser HTTP failure')
-   page.wait_for_timeout(2500)
+   try:page.wait_for_selector('a[href*="campaign"], a[href*="/taste/"]',timeout=3500)
+   except Exception:pass
    return parse(page.content()[:1500000])
   finally:browser.close()
 
@@ -258,18 +259,19 @@ def collect():
  from app import db
  def run(item):
   name,base=item
-  now=dt.datetime.now(dt.timezone.utc).isoformat();rows=[]
+  now=dt.datetime.now(dt.timezone.utc).isoformat();rows=[];started=time.monotonic()
   try:
    rows,errors=scan(name,base);status='수집 성공' if rows else '공개 HTML 진단 완료 · 공고 미확인';status+=f' (페이지 오류 {len(errors)})' if errors else ''
   except Exception as e:status='수집 보류: '+type(e).__name__+(f' HTTP {e.code}' if isinstance(e,urllib.error.HTTPError) else '')
-  return name,now,rows,status
+  return name,now,rows,status,round(time.monotonic()-started)
  with ThreadPoolExecutor(max_workers=3) as pool:
   selected=os.environ.get('COLLECT_SOURCE','').strip()
   if selected and selected not in SOURCES:raise ValueError('unknown source')
   results=list(pool.map(run,[(k,v) for k,v in SOURCES.items() if not selected or k==selected]))
- for name,now,rows,status in results:
+ for name,now,rows,status,seconds in results:
   with db() as c:
    for link,title,d,*extra in rows:c.execute('INSERT INTO external_campaigns(source,url,title,deadline,first_seen,last_seen,image,capacity,applicants,benefit,fee,region,channel,kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET title=excluded.title,deadline=excluded.deadline,last_seen=excluded.last_seen,image=COALESCE(NULLIF(excluded.image,\'\'),external_campaigns.image),capacity=COALESCE(excluded.capacity,external_campaigns.capacity),applicants=COALESCE(excluded.applicants,external_campaigns.applicants),benefit=COALESCE(NULLIF(excluded.benefit,\'\'),external_campaigns.benefit),fee=COALESCE(excluded.fee,external_campaigns.fee),region=COALESCE(NULLIF(excluded.region,\'\'),external_campaigns.region),channel=COALESCE(NULLIF(excluded.channel,\'\'),external_campaigns.channel),kind=COALESCE(NULLIF(excluded.kind,\'\'),external_campaigns.kind)',(name,link,title,d,now,now,*extra))
+   c.execute('INSERT INTO collection_metrics(source,checked,seconds,saved) VALUES(?,?,?,?)',(name,now,seconds,len(rows)))
    c.execute('INSERT INTO collection_runs(source,checked,status,count) VALUES(?,?,?,?)',(name,now,status,len(rows)))
    c.execute('INSERT INTO collection_status(source,checked,status,count) VALUES(?,?,?,?) ON CONFLICT(source) DO UPDATE SET checked=excluded.checked,status=excluded.status,count=excluded.count',(name,now,status,len(rows)))
   print(name,len(rows),status,flush=True)
