@@ -35,8 +35,13 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r requirements.txt
+      - name: Install browser
+        run: |
+          pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
       - name: Run collector
         env:
+          COLLECT_BROWSER: "1"
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           COLLECT_SOURCE: ${{ inputs.source != '전체' && inputs.source || '' }}
         run: python -u collector.py
