@@ -6,29 +6,51 @@ on:
     paths: ['.github/workflows/diagnostic.yml']
 permissions:
   contents: read
+concurrency:
+  group: v04-final-validation
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: reviewtest
+          POSTGRES_PASSWORD: reviewtest
+          POSTGRES_DB: reviewtest
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - run: pip install -r requirements.txt pytest ruff playwright==1.51.0
-      - run: python -m playwright install --with-deps chromium
-      - run: python -m compileall -q app.py collector.py campaign_normalize.py public_cards.py tests
-      - run: ruff check --select F821,F822,F823,E9 app.py collector.py campaign_normalize.py public_cards.py tests
-      - run: python -m pytest -q | tee test-results.log
-        shell: bash
-      - name: Read-only live platform check
+      - run: python -m compileall -q app.py collector.py campaign_normalize.py public_cards.py cloudreview.py collection_store.py external_query.py tests
+      - run: ruff check --select F821,F822,F823,E9 app.py collector.py campaign_normalize.py public_cards.py cloudreview.py collection_store.py external_query.py tests
+      - name: SQLite regression tests
+        run: |
+          set -o pipefail
+          python -m pytest -q | tee test-results.log
+      - name: PostgreSQL regression tests
         if: ${{ !cancelled() }}
+        env:
+          TEST_POSTGRES_URL: postgresql://reviewtest:reviewtest@127.0.0.1:5432/reviewtest
+        run: |
+          set -o pipefail
+          python -m pytest -q | tee postgres-test-results.log
+      - run: python -m playwright install --with-deps chromium
+      - name: Cloudreview live extraction and isolated storage
         env:
           COLLECT_BROWSER: '1'
           COLLECT_DIAGNOSTIC: '1'
-          COLLECT_DIAGNOSTIC_SOURCES: '리뷰노트,미블,클라우드리뷰,레뷰,서울오빠'
-        run: python -u collector.py | tee collection-diagnostics.log
-        shell: bash
+          COLLECT_DIAGNOSTIC_SOURCES: '클라우드리뷰'
+          COLLECT_DIAGNOSTIC_STORE: '1'
+        run: |
+          set -o pipefail
+          python -u collector.py | tee collection-diagnostics.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -37,3 +59,4 @@ jobs:
             collection-diagnostics.json
             collection-diagnostics.log
             test-results.log
+            postgres-test-results.log
