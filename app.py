@@ -60,6 +60,14 @@ def admin_allowed(u):
 def page(body,**kw):
  u=user()
  return render_template_string(PAGE,u=u,is_admin=admin_allowed(u),body=render_template_string(body,**kw))
+def form_int(name):
+ try:return int(request.form[name])
+ except (ValueError, TypeError):abort(400)
+
+@app.errorhandler(500)
+def internal_error(error):
+ return "서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",500
+
 def require(role=None):
  u=user()
  if not u or (role and u['role']!=role):abort(403)
@@ -129,18 +137,18 @@ def profile():
  u=require()
  if request.method=='POST':
   f=request.form
-  with db() as c:c.execute('UPDATE users SET category=?,channel=?,region=?,visitors=?,public=? WHERE id=?',(f['category'],f['channel'],f['region'],max(0,int(f['visitors'])),int('public' in f),u['id']))
+  with db() as c:c.execute('UPDATE users SET category=?,channel=?,region=?,visitors=?,public=? WHERE id=?',(f['category'],f['channel'],f['region'],max(0,form_int('visitors')),int('public' in f),u['id']))
   return redirect('/')
  return page('<section><h1>프로필 관리</h1><form method="post">'+F+'{% for k,n in [("category","활동 분야"),("channel","채널"),("region","지역"),("visitors","일 방문자 (자기 신고)")] %}<label>{{n}}<input name="{{k}}" value="{{u[k]}}" required></label>{% endfor %}<label><input type="checkbox" name="public" {% if u.public %}checked{% endif %}>광고주 추천 공개 동의</label><button>저장</button></form></section>',u=u)
 @app.route('/campaign/new',methods=['GET','POST'])
 def campaign():
  u=require('advertiser'); limits={'FREE':(3,10),'PRO':(20,50),'PREMIUM':(100,200)}; limit,cap=limits[u['plan']]
  if request.method=='POST':
-  f=request.form; n=int(f['capacity'])
+  f=request.form; n=form_int('capacity')
   with db() as c:
    count=c.execute("SELECT count(*) FROM campaigns WHERE owner=? AND strftime('%Y-%m',created)=strftime('%Y-%m','now')",(u['id'],)).fetchone(); count=count["count"] if DATABASE_URL else count[0]
    if count>=limit or not 1<=n<=cap:abort(400)
-   c.execute('INSERT INTO campaigns(owner,title,category,channel,region,minimum,reward,capacity) VALUES(?,?,?,?,?,?,?,?)',(u['id'],f['title'],f['category'],f['channel'],f['region'],max(0,int(f['minimum'])),max(0,int(f['reward'])),n))
+   c.execute('INSERT INTO campaigns(owner,title,category,channel,region,minimum,reward,capacity) VALUES(?,?,?,?,?,?,?,?)',(u['id'],f['title'],f['category'],f['channel'],f['region'],max(0,form_int('minimum')),max(0,form_int('reward')),n))
   return redirect('/')
  return page('<section><h1>공고 등록</h1><form method="post">'+F+'{% for k,n in [("title","제목"),("category","분야"),("channel","채널"),("region","지역"),("minimum","최소 방문자"),("reward","원고료"),("capacity","모집 인원")] %}<label>{{n}}<input name="{{k}}" required></label>{% endfor %}<button>등록</button></form></section>')
 @app.route('/match/<int:cid>',methods=['GET','POST'])
@@ -151,7 +159,7 @@ def match(cid):
   if not r:abort(404)
   rows=c.execute("SELECT * FROM users WHERE role='reviewer' AND plan IN ('PRO','PREMIUM') AND public=1 AND category=? AND channel=? AND region=? AND visitors>=? ORDER BY CASE plan WHEN 'PREMIUM' THEN 0 ELSE 1 END, visitors DESC",(r['category'],r['channel'],r['region'],r['minimum'])).fetchall()
   if request.method=='POST':
-   receiver=int(request.form['receiver']);limit={'FREE':5,'PRO':100,'PREMIUM':500}[u['plan']]
+   receiver=form_int('receiver');limit={'FREE':5,'PRO':100,'PREMIUM':500}[u['plan']]
    count=c.execute("SELECT count(*) FROM proposals WHERE sender=? AND strftime('%Y-%m',created)=strftime('%Y-%m','now')",(u['id'],)).fetchone(); count=count["count"] if DATABASE_URL else count[0]
    if receiver not in [x['id'] for x in rows] or count>=limit:abort(400)
    c.execute('INSERT INTO proposals(sender,receiver,campaign,message) VALUES(?,?,?,?)',(u['id'],receiver,cid,request.form['message'][:2000]));return redirect('/match/'+str(cid))
@@ -179,12 +187,15 @@ def external():
   rows=[dict(r) for r in c.execute(sql+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[size,(page_no-1)*size]).fetchall()];statuses=[dict(r) for r in c.execute('SELECT * FROM collection_status ORDER BY source').fetchall()]
   counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) AS n FROM external_campaigns WHERE hidden=0 AND deadline>=? AND title NOT LIKE '%파트너스 포스팅 이벤트%' AND title NOT LIKE '%회원가입 이벤트%' AND title NOT LIKE '%연말 결산%' GROUP BY source",(today.isoformat(),)).fetchall()}
  for r in rows:
-  r['days']=(dt.date.fromisoformat(r['deadline'])-today).days
+  try:r['days']=(dt.date.fromisoformat(r['deadline'])-today).days
+  except (ValueError, TypeError):
+   app.logger.warning('Invalid external deadline for stored campaign')
+   r['days']=None
   r['ratio']=round(r['applicants']/r['capacity'],1) if r['applicants'] is not None and r['capacity'] else None
  for st in statuses:
   try:st['local']=dt.datetime.fromisoformat(st['checked']).astimezone(kst).strftime('%m/%d %H:%M')
   except (ValueError,TypeError):st['local']='미확인'
- return page('''<style>.extgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}.extcard{margin:0;display:flex;flex-direction:column;gap:10px}.extcard img{width:100%;height:145px;object-fit:cover;border-radius:10px}.extcard .btn{margin-top:auto;text-align:center}.extmeta{display:flex;gap:8px;flex-wrap:wrap}.extmeta span{background:#f0eaf8;border-radius:7px;padding:5px 8px}.extcard h3{margin:4px 0}.extcard p{margin:0;overflow-wrap:anywhere}.extfilters{display:flex;flex-wrap:wrap;align-items:center}</style><h1>외부 체험단 통합검색</h1><section><b>모집 중 공고 {{counts.values()|sum}}건</b> · {{counts|length}}개 플랫폼<section style="padding:8px;margin:8px 0"><form method="get" class="extfilters"><input name="q" value="{{q}}" placeholder="체험단 검색"><select name="source"><option value="">전체 플랫폼</option>{% for s in statuses %}<option {% if selected_source==s.source %}selected{% endif %}>{{s.source}}</option>{% endfor %}</select><input name="region" value="{{region}}" placeholder="지역"><select name="channel"><option value="">전체 채널</option>{% for x in ['블로그','인스타그램','클립','유튜브'] %}<option {% if channel==x %}selected{% endif %}>{{x}}</option>{% endfor %}</select><select name="kind"><option value="">전체 유형</option>{% for x in ['방문형','배송형','기자단','구매평'] %}<option {% if kind==x %}selected{% endif %}>{{x}}</option>{% endfor %}</select><select name="mode"><option value="all">최근 발견순</option><option value="closing" {% if mode=='closing' %}selected{% endif %}>마감 임박순</option></select><select name="tab">{% for v,t in [('all','전체 공고'),('new','신규 24시간'),('closing','마감 임박 3일'),('under','모집 미달'),('paid','원고료 공고')] %}<option value="{{v}}" {% if tab==v %}selected{% endif %}>{{t}}</option>{% endfor %}</select><button>검색</button><a class="btn light" href="/external">초기화</a></form></section></section><p>검색 결과 {{total}}건 · {{page_no}}페이지</p><div class="extgrid">{% for r in rows %}<section class="extcard">{% if r.image %}<img src="{{r.image}}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.remove()">{% endif %}<div class="extmeta"><span>{{r.source}}</span><span>{{'오늘 마감' if r.days==0 else 'D-'~r.days}}</span>{% if r.kind %}<span>{{r.kind}}</span>{% endif %}</div><h3>{{r.title}}</h3><small>{{r.region or '지역 미확인'}} · {{r.channel or '채널 미확인'}}</small><p>{{r.benefit or '제공 혜택 미확인'}}</p><p>원고료: {{'{:,}원'.format(r.fee) if r.fee is not none else '미확인'}}</p><p>신청 {{r.applicants if r.applicants is not none else '미확인'}} / 모집 {{r.capacity if r.capacity is not none else '미확인'}}</p><p>경쟁률 {{r.ratio~':1' if r.ratio is not none else '미확인'}}</p><small>마감 {{r.deadline}}</small><a class="btn light" href="{{r.url}}" target="_blank" rel="noopener noreferrer">원본 공고</a></section>{% else %}<section>조건에 맞는 모집 공고가 없습니다.</section>{% endfor %}</div><div class="tabs">{% if prev_url %}<a href="{{prev_url}}">이전 페이지</a>{% endif %}{% if next_url %}<a href="{{next_url}}">다음 페이지</a>{% endif %}</div><section><h2>플랫폼별 수집 현황</h2>{% for s in statuses %}<p>{{s.source}} · 모집 중 {{counts.get(s.source,0)}}건 · 최근 수집 {{s.count or 0}}건 · {{s.local}} (한국 시간)</p>{% endfor %}</section>''',rows=rows,statuses=statuses,counts=counts,q=q,selected_source=source,mode=mode,region=region,channel=channel,kind=kind,tab=tab,total=total,page_no=page_no,prev_url=page_link(page_no-1) if page_no>1 else None,next_url=page_link(page_no+1) if page_no*size<total else None)
+ return page('''<style>.extgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}.extcard{margin:0;display:flex;flex-direction:column;gap:10px}.extcard img{width:100%;height:145px;object-fit:cover;border-radius:10px}.extcard .btn{margin-top:auto;text-align:center}.extmeta{display:flex;gap:8px;flex-wrap:wrap}.extmeta span{background:#f0eaf8;border-radius:7px;padding:5px 8px}.extcard h3{margin:4px 0}.extcard p{margin:0;overflow-wrap:anywhere}.extfilters{display:flex;flex-wrap:wrap;align-items:center}</style><h1>외부 체험단 통합검색</h1><section><b>모집 중 공고 {{counts.values()|sum}}건</b> · {{counts|length}}개 플랫폼<section style="padding:8px;margin:8px 0"><form method="get" class="extfilters"><input name="q" value="{{q}}" placeholder="체험단 검색"><select name="source"><option value="">전체 플랫폼</option>{% for s in statuses %}<option {% if selected_source==s.source %}selected{% endif %}>{{s.source}}</option>{% endfor %}</select><input name="region" value="{{region}}" placeholder="지역"><select name="channel"><option value="">전체 채널</option>{% for x in ['블로그','인스타그램','클립','유튜브'] %}<option {% if channel==x %}selected{% endif %}>{{x}}</option>{% endfor %}</select><select name="kind"><option value="">전체 유형</option>{% for x in ['방문형','배송형','기자단','구매평'] %}<option {% if kind==x %}selected{% endif %}>{{x}}</option>{% endfor %}</select><select name="mode"><option value="all">최근 발견순</option><option value="closing" {% if mode=='closing' %}selected{% endif %}>마감 임박순</option></select><select name="tab">{% for v,t in [('all','전체 공고'),('new','신규 24시간'),('closing','마감 임박 3일'),('under','모집 미달'),('paid','원고료 공고')] %}<option value="{{v}}" {% if tab==v %}selected{% endif %}>{{t}}</option>{% endfor %}</select><button>검색</button><a class="btn light" href="/external">초기화</a></form></section></section><p>검색 결과 {{total}}건 · {{page_no}}페이지</p><div class="extgrid">{% for r in rows %}<section class="extcard">{% if r.image %}<img src="{{r.image}}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.remove()">{% endif %}<div class="extmeta"><span>{{r.source}}</span><span>{{'마감일 미확인' if r.days is none else ('오늘 마감' if r.days==0 else 'D-'~r.days)}}</span>{% if r.kind %}<span>{{r.kind}}</span>{% endif %}</div><h3>{{r.title}}</h3><small>{{r.region or '지역 미확인'}} · {{r.channel or '채널 미확인'}}</small><p>{{r.benefit or '제공 혜택 미확인'}}</p><p>원고료: {{'{:,}원'.format(r.fee) if r.fee is not none else '미확인'}}</p><p>신청 {{r.applicants if r.applicants is not none else '미확인'}} / 모집 {{r.capacity if r.capacity is not none else '미확인'}}</p><p>경쟁률 {{r.ratio~':1' if r.ratio is not none else '미확인'}}</p><small>마감 {{r.deadline}}</small><a class="btn light" href="{{r.url}}" target="_blank" rel="noopener noreferrer">원본 공고</a></section>{% else %}<section>조건에 맞는 모집 공고가 없습니다.</section>{% endfor %}</div><div class="tabs">{% if prev_url %}<a href="{{prev_url}}">이전 페이지</a>{% endif %}{% if next_url %}<a href="{{next_url}}">다음 페이지</a>{% endif %}</div><section><h2>플랫폼별 수집 현황</h2>{% for s in statuses %}<p>{{s.source}} · 모집 중 {{counts.get(s.source,0)}}건 · 최근 수집 {{s.count or 0}}건 · {{s.local}} (한국 시간)</p>{% endfor %}</section>''',rows=rows,statuses=statuses,counts=counts,q=q,selected_source=source,mode=mode,region=region,channel=channel,kind=kind,tab=tab,total=total,page_no=page_no,prev_url=page_link(page_no-1) if page_no>1 else None,next_url=page_link(page_no+1) if page_no*size<total else None)
 @app.route('/admin/collection')
 def admin_collection():
  u=require()
