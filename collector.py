@@ -1,8 +1,9 @@
 """Bounded public HTML discovery and collection; no access bypass."""
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt, re, os, json, time, urllib.request as req, urllib.parse as up, urllib.robotparser as rp, urllib.error
 from html.parser import HTMLParser
 SOURCES={'리뷰노트':'https://www.reviewnote.co.kr/','레뷰':'https://www.revu.net/','디너의여왕':'https://dinnerqueen.net/','포포몬':'https://popomon.com/','미블':'https://mrblog.net/','포블로그':'https://4blog.net/','서울오빠':'https://seoulouba.co.kr/','리뷰플레이스':'https://reviewplace.co.kr/','클라우드리뷰':'https://cloudreview.co.kr/','아싸뷰':'https://assaview.co.kr/'}
-AGENT='ReviewLabCollector/0.3.1'
+AGENT='ReviewLabCollector/0.3.2'
 KST=dt.timezone(dt.timedelta(hours=9))
 class HTML(HTMLParser):
  def __init__(self):super().__init__();self.links=[];self.text=[];self.title=[];self.a=None;self.in_title=False;self.skip=0;self.meta={}
@@ -11,7 +12,8 @@ class HTML(HTMLParser):
   if t in ('script','style'):self.skip+=1
   if t=='title':self.in_title=True
   if t=='a':self.a=[a.get('href',''),[]]
-  if t=='meta' and a.get('property'):self.meta[a['property']]=a.get('content','')
+  if t=='img' and self.a and a.get('alt'):self.a[1].append(a['alt'])
+  if t=='meta' and (a.get('property') or a.get('name')):self.meta[a.get('property') or a.get('name')]=a.get('content','')
  def handle_endtag(self,t):
   if t in ('script','style'):self.skip=max(0,self.skip-1)
   if t=='title':self.in_title=False
@@ -29,6 +31,8 @@ def deadline(text, today=None):
  # Explicit recruitment range, not review period. Infer omitted year only near today.
  date=r'(?:20\d{2}[.\-/년]\s*)?\d{1,2}[.\-/월]\s*\d{1,2}(?:일)?'
  m=re.search(r'(?:신청|모집)\s*(?:기간|마감|종료|일정)?\s*[:：]?\s*('+date+r')\s*[~～–—]\s*('+date+r')',text)
+ if not m:
+  m=re.search(r'(?:신청|모집)\s*(?:기간|일정)?\s*[:：]?\s*('+date+r')\s*(?:부터|[-~～–—])\s*('+date+r')',text)
  if not m:return None
  def dates(v):
   n=list(map(int,re.findall(r'\d+',v)));out=[]
@@ -44,7 +48,7 @@ def deadline(text, today=None):
 def canonical(base,href):
  u=up.urlsplit(up.urljoin(base,href));return up.urlunsplit((u.scheme,u.netloc,up.quote(u.path,safe='/:%'),up.quote(u.query,safe='=&%+;:/?'),''))
 PATTERNS={'리뷰노트':r'/campaigns/\d+/?','디너의여왕':r'/taste/\d+/?','포블로그':r'/campaign/\d+/?','아싸뷰':r'/campaign\.php'}
-LISTS={'리뷰노트':['/campaigns?s=endingSoon'],'디너의여왕':['/taste'],'포블로그':['/list/all'],'아싸뷰':['/campaign_list.php']}
+LISTS={'리뷰노트':['/campaigns?s=endingSoon'],'디너의여왕':['/taste'],'포블로그':['/list/all'],'아싸뷰':['/campaign_list.php','/campaign_list.php?type=area','/campaign_list.php?type=product']}
 def detail(name,url):
  u=up.urlsplit(url)
  return bool(re.fullmatch(PATTERNS.get(name,r'(?!)'),u.path) and (name!='아싸뷰' or re.fullmatch(r'\d+',up.parse_qs(u.query).get('cp_id',[''])[0])))
@@ -53,6 +57,32 @@ def card_title(name,label):
   m=re.search(r'모집\s*\d+명\s+(\[[^]]+\]\s*.+?)(?=\s{2,}|$)',label)
   if m:return m[1].strip()
  return ''
+def metadata(title,label,text,p,link):
+ def number(pattern):
+  for value in (label,text):
+   m=re.search(pattern,value)
+   if m:return int(m[1].replace(',',''))
+  return None
+ capacity=number(r'모집\s*(?:인원|정원)?\s*[:：]?\s*([0-9,]+)\s*명')
+ applicants=number(r'신청\s*(?:인원|자|자수)?\s*[:：]?\s*([0-9,]+)\s*명')
+ pair=re.search(r'신청\s*([0-9,]+)\s*/\s*(?:모집\s*)?([0-9,]+)\s*명',label+' '+text)
+ if pair:applicants,capacity=[int(x.replace(',','')) for x in pair.groups()]
+ benefit=''
+ m=re.search(r'(?:제공\s*(?:내역|혜택|내용)|체험\s*혜택)\s*[:：]?\s*(.{2,180}?)(?=\s+(?:신청|모집|리뷰|미션|안내)|$)',text)
+ if m:benefit=m[1].strip()
+ if not benefit and title in label:benefit=re.split(r'\s+(?:모집|신청|리뷰)\s',label.split(title,1)[1].strip())[0][:180]
+ fee=number(r'(?:원고료|현금|제작비)\s*[:：]?\s*([0-9,]+)\s*원')
+ if fee is None:
+  m=re.search(r'(?:원고료|현금|제작비)\s*[:：]?\s*(\d+)\s*만원',label+' '+benefit)
+  if m:fee=int(m[1])*10000
+ region='';m=re.search(r'\[([^]]+)\]',title)
+ if m and re.match(r'서울|경기|인천|부산|대구|대전|광주|울산|세종|강원|충[남북]|전[남북]|경[남북]|제주|창원|청주|춘천|화성|익산',m[1]):region=m[1]
+ channels=[x for x,pattern in [('블로그','블로그'),('인스타그램','인스타|릴스'),('클립','클립'),('유튜브','유튜브')] if re.search(pattern,label[:100]+' '+title)]
+ kind=next((x for x,pattern in [('방문형','방문형'),('배송형','배송형|배송체험'),('기자단','기자단'),('구매평','구매평')] if re.search(pattern,label[:100]+' '+title)), '')
+ image=up.urljoin(link,p.meta.get('og:image','')) if p.meta.get('og:image') else ''
+ if not image.startswith('https://'):image=''
+ return (image,capacity,applicants,benefit,fee,region,','.join(channels),kind)
+
 class NoRedirect(req.HTTPRedirectHandler):
  def redirect_request(self,*args,**kwargs):return None
 opener=req.build_opener(NoRedirect())
@@ -76,7 +106,7 @@ def scan(name,base):
    link=canonical(base,path);discover(get(link),link)
   except Exception as e:errors.append(type(e).__name__)
  print(json.dumps({'platform':name,'detail_candidates':len(candidates)},ensure_ascii=False),flush=True)
- for link,label in list(candidates.items())[:20]:
+ for link,label in list(candidates.items())[:30]:
   try:
    p=get(link);text=' '.join(p.text);d=deadline(label) or deadline(text)
    title=p.meta.get('og:title') or ' '.join(p.title)
@@ -84,7 +114,9 @@ def scan(name,base):
    if name=='디너의여왕':title=re.sub(r'^디너의여왕\s*-\s*','',title)
    if name=='리뷰노트' and ('대한민국 체험단' in title or title=='리뷰노트'):title=''
    title=title.strip() or card_title(name,label)
-   if d and title:rows.append((link,title[:300],d))
+   if name=='아싸뷰' and '간편한 체험단' in title:title=''
+   if name=='디너의여왕' and title=='디너의여왕':title='' 
+   if d and title:rows.append((link,title[:300],d,*metadata(title,label,text,p,link)))
    print(json.dumps({'platform':name,'url':link,'title':title[:100],'deadline':d,'card':label[:500],'detail_excerpt':text[:1500]},ensure_ascii=False),flush=True)
   except Exception as e:errors.append(type(e).__name__);print(name,link,type(e).__name__,flush=True)
  return rows,errors
@@ -92,13 +124,18 @@ def scan(name,base):
 def collect():
  if not os.environ.get('DATABASE_URL'):raise RuntimeError('DATABASE_URL required')
  from app import db
- for name,base in SOURCES.items():
+ def run(item):
+  name,base=item
   now=dt.datetime.now(dt.timezone.utc).isoformat();rows=[]
   try:
    rows,errors=scan(name,base);status='수집 성공' if rows else '공개 HTML 진단 완료 · 공고 미확인';status+=f' (페이지 오류 {len(errors)})' if errors else ''
   except Exception as e:status='수집 보류: '+type(e).__name__
+  return name,now,rows,status
+ with ThreadPoolExecutor(max_workers=3) as pool:
+  results=list(pool.map(run,SOURCES.items()))
+ for name,now,rows,status in results:
   with db() as c:
-   for link,title,d in rows:c.execute('INSERT INTO external_campaigns(source,url,title,deadline,first_seen,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET title=excluded.title,deadline=excluded.deadline,last_seen=excluded.last_seen',(name,link,title,d,now,now))
+   for link,title,d,*extra in rows:c.execute('INSERT INTO external_campaigns(source,url,title,deadline,first_seen,last_seen,image,capacity,applicants,benefit,fee,region,channel,kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET title=excluded.title,deadline=excluded.deadline,last_seen=excluded.last_seen,image=excluded.image,capacity=excluded.capacity,applicants=excluded.applicants,benefit=excluded.benefit,fee=excluded.fee,region=excluded.region,channel=excluded.channel,kind=excluded.kind',(name,link,title,d,now,now,*extra))
    c.execute('INSERT INTO collection_status(source,checked,status,count) VALUES(?,?,?,?) ON CONFLICT(source) DO UPDATE SET checked=excluded.checked,status=excluded.status,count=excluded.count',(name,now,status,len(rows)))
   print(name,len(rows),status,flush=True)
 if __name__=='__main__':collect()
