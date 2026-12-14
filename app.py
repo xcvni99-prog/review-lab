@@ -1,4 +1,4 @@
-import os, sqlite3, secrets
+import os, sqlite3, secrets, hmac
 from contextlib import contextmanager
 from flask import Flask, request, session, redirect, render_template_string, abort
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -59,7 +59,14 @@ def require(role=None):
 @app.before_request
 def csrf():
  if 'csrf' not in session:session['csrf']=secrets.token_hex(24)
- if request.method=='POST' and request.form.get('csrf')!=session['csrf']:abort(403)
+ if request.method=='POST':
+  supplied=request.form.get('csrf','')
+  expected=session['csrf']
+  if not supplied or not hmac.compare_digest(supplied.encode('utf-8'),expected.encode('utf-8')):
+   if request.endpoint in ('register','login'):
+    target='/register' if request.endpoint=='register' else '/login'
+    return redirect(target+'?retry=1',code=303)
+   abort(403)
 @app.context_processor
 def ctx():return dict(token=session.get('csrf'))
 F='<input type="hidden" name="csrf" value="{{ token }}">'
@@ -72,14 +79,14 @@ def register():
    with db() as c:c.execute('INSERT INTO users(email,password,role,name) VALUES(?,?,?,?)',(f['email'].strip().lower(),generate_password_hash(f['password']),f['role'],f['name']))
   except INTEGRITY_ERRORS:return page('이미 등록된 이메일입니다.'),409
   return redirect('/login')
- return page('<section><h1>회원가입</h1><form method="post">'+F+'<label>이름<input name="name" required></label><label>이메일<input type="email" name="email" required></label><label>비밀번호<input type="password" name="password" minlength="8" required></label><select name="role"><option value="reviewer">리뷰어</option><option value="advertiser" {% if request.args.get("role")=="advertiser" %}selected{% endif %}>광고주</option></select><button>가입</button></form></section>')
+ return page('<section><h1>회원가입</h1>{% if request.args.get("retry") %}<p>보안 세션이 만료되었습니다. 정보를 다시 입력해 주세요.</p>{% endif %}<form method="post">'+F+'<label>이름<input name="name" required></label><label>이메일<input type="email" name="email" required></label><label>비밀번호<input type="password" name="password" minlength="8" required></label><select name="role"><option value="reviewer">리뷰어</option><option value="advertiser" {% if request.args.get("role")=="advertiser" %}selected{% endif %}>광고주</option></select><button>가입</button></form></section>')
 @app.route('/login',methods=['GET','POST'])
 def login():
  if request.method=='POST':
   with db() as c:u=c.execute('SELECT * FROM users WHERE email=?',(request.form['email'].strip().lower(),)).fetchone()
   if not u or not check_password_hash(u['password'],request.form['password']):return page('로그인 정보가 올바르지 않습니다.'),401
   session.clear();session['uid']=u['id'];return redirect('/')
- return page('<section><h1>로그인</h1><form method="post">'+F+'<input name="email" type="email" required><input name="password" type="password" required><button>로그인</button></form><a href="/register">회원가입</a></section>')
+ return page('<section><h1>로그인</h1>{% if request.args.get("retry") %}<p>보안 세션이 만료되었습니다. 정보를 다시 입력해 주세요.</p>{% endif %}<form method="post">'+F+'<input name="email" type="email" required><input name="password" type="password" required><button>로그인</button></form><a href="/register">회원가입</a></section>')
 @app.route('/logout')
 def logout():session.clear();return redirect('/')
 @app.route('/plans')
