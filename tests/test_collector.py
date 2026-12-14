@@ -41,3 +41,10 @@ def test_public_query_detail():
 
 def test_seoul_recruitment_dates():
  assert c.platform_deadline('서울오빠','크리에이터 모집 26-12-08 ~ 26-12-14',dt.date(2026,12,14))=='2026-12-14'
+
+def test_dinnerqueen_schedule_from_live_diagnostic():
+ today=dt.date(2026,12,14)
+ text='신청 기간이 7일 남았어요. 신청 기간 발표 날짜 리뷰 기간 26.12.14 – 26.12.21 26.12.22 26.12.23 – 27.01.06'
+ assert c.platform_deadline('디너의여왕',text,today)=='2026-12-21'
+ assert c.platform_deadline('디너의여왕',text,dt.date(2026,12,22)) is None
+ assert c.platform_deadline('디너의여왕','리뷰 기간 26.12.23 – 27.01.06',today) is None
