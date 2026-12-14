@@ -17,14 +17,16 @@ jobs:
           python-version: '3.11'
       - run: pip install -r requirements.txt pytest ruff playwright==1.51.0
       - run: python -m playwright install --with-deps chromium
-      - run: python -m compileall -q app.py collector.py campaign_normalize.py tests
-      - run: ruff check --select F821,F822,F823,E9 app.py collector.py campaign_normalize.py tests
-      - run: python -m pytest -q
+      - run: python -m compileall -q app.py collector.py campaign_normalize.py public_cards.py tests
+      - run: ruff check --select F821,F822,F823,E9 app.py collector.py campaign_normalize.py public_cards.py tests
+      - run: python -m pytest -q | tee test-results.log
+        shell: bash
       - name: Read-only live platform check
         if: ${{ !cancelled() }}
         env:
           COLLECT_BROWSER: '1'
           COLLECT_DIAGNOSTIC: '1'
+          COLLECT_DIAGNOSTIC_SOURCES: '리뷰노트,미블,클라우드리뷰,레뷰,서울오빠'
         run: python -u collector.py | tee collection-diagnostics.log
         shell: bash
       - uses: actions/upload-artifact@v4
@@ -34,3 +36,4 @@ jobs:
           path: |
             collection-diagnostics.json
             collection-diagnostics.log
+            test-results.log
