@@ -1,6 +1,4 @@
-# 체험단 설계소 V0.1
-로컬 실행: pip install -r requirements.txt ; python app.py ; http://localhost:5000
-SECRET_KEY 환경변수를 설정하세요. SQLite는 로컬 개발 전용입니다. 무료 호스팅의 영구 DB 연결은 다음 단계입니다.
-회원가입은 FREE로 시작합니다. 결제 연동 및 관리자 권한 변경은 미구현입니다. 테스트용 유료 권한은 로컬 DB에서만 설정할 수 있습니다.
-구현: 역할 분리, 로그인, 프로필 공개 동의, 요금제 안내, 자체 공고 등록 한도, 조건 일치 유료 리뷰어 추천, 광고주 제안 발송 및 수신 조회.
-미구현: 외부 공고 수집, 실제 결제, 이메일 인증, 신청/선정, 제안 응답, 프리미엄 역제안, 패키지, 통계, 운영 보안 및 배포.
+# V0.2 배포
+기존 GitHub 저장소 루트의 app.py, requirements.txt, README.md를 교체합니다. Render 기존 서비스에서 Manual Deploy → Deploy latest commit. Build: pip install -r requirements.txt / Start: gunicorn app:app.
+Supabase 무료 프로젝트의 Connect 메뉴에서 Session pooler 연결 문자열을 복사하고 비밀번호를 설정한 뒤 Render Environment에 DATABASE_URL로 저장합니다. 연결 문자열에 sslmode=require를 추가합니다. 기존 SECRET_KEY는 유지합니다. DATABASE_URL 미설정 시 SQLite로 동작합니다. 기존 SQLite 데이터는 자동 이전되지 않습니다. 기존 데이터가 있다면 DB 파일을 백업한 후 이전해야 합니다.
+외부 공고 수집, 마감일 및 신청자 수 집계, 결제는 후속 버전입니다. 실제 공고만 표시합니다. 나눔스퀘어는 설치된 환경에서 사용하며 미설치 시 시스템 폰트로 대체됩니다.
