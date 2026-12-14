@@ -1,0 +1,29 @@
+name: Review Lab tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: reviewtest
+          POSTGRES_PASSWORD: reviewtest
+          POSTGRES_DB: reviewtest
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt pytest ruff
+      - run: python -m compileall -q app.py collector.py tests
+      - run: ruff check --select F821,F822,F823,E9 app.py collector.py tests
+      - run: python -m pytest -q
+      - run: python -m pytest -q
+        env:
+          TEST_POSTGRES_URL: postgresql://reviewtest:reviewtest@127.0.0.1:5432/reviewtest
