@@ -7,6 +7,7 @@ import v05_store as store
 
 
 def member(service,email,role,plan='FREE',public=1):
+    email=email.strip().lower()
     c=service.app.test_client();login(c,email,role)
     with service.db() as db:
         db.execute('UPDATE users SET plan=?,public=? WHERE email=?',(plan,public,email))
