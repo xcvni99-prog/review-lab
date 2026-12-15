@@ -1,0 +1,363 @@
+"""V0.5 views; existing Flask application owns sessions, CSRF and database."""
+from datetime import date,timedelta
+from urllib.parse import urlsplit
+import json
+from flask import request,redirect,abort,send_file
+import v05_policy as policy
+import v05_store as s
+
+# The HTML stays within the existing page wrapper and pastel style.
+F='<input type="hidden" name="csrf" value="{{ token }}">'
+CAT='{% for cat in cats %}<label><input type="checkbox" name="categories" value="{{cat}}" {% if cat in selected %}checked{% endif %}>{{cat}}</label>{% endfor %}'
+
+def url(value,optional=False):
+    value=(value or '').strip()
+    if not value and optional:return ''
+    try:p=urlsplit(value)
+    except ValueError:abort(400)
+    if len(value)>2048 or p.scheme not in ('http','https') or not p.hostname or p.username or p.password:abort(400)
+    return value
+
+def text(name,required=False,n=2000):
+    value=request.form.get(name,'').strip()
+    if (required and not value) or len(value)>n:abort(400)
+    return value
+
+def number(name,default=0):
+    try:v=int(request.form.get(name,default))
+    except (TypeError,ValueError):abort(400)
+    if not 0<=v<=2147483647:abort(400)
+    return v
+
+def day(name,default):
+    try:return date.fromisoformat(request.form.get(name,default) or default).isoformat()
+    except ValueError:abort(400)
+
+def install(app,db,page,require,user,admin_allowed):
+    with db() as c:s.migrate(c, bool(__import__('os').environ.get('DATABASE_URL')))
+    def render(body,**kw):return page(body,cats=policy.CATEGORIES,channels=policy.CHANNELS,**kw)
+    def admin():
+        u=require()
+        if not admin_allowed(u):abort(403)
+        return u
+    def perform(fn):
+        try:
+            with db() as c:return fn(c)
+        except ValueError as exc:return page('<section>{{error}}</section>',error=str(exc)),400
+    def profile_data(c,uid):
+        p=s.one(c,'SELECT * FROM v05_profiles WHERE uid=?',(uid,))
+        ch=c.execute('SELECT * FROM v05_channels WHERE uid=? ORDER BY channel',(uid,)).fetchall()
+        return p,ch
+    @app.get('/dashboard')
+    def v05_dashboard():
+        u=require()
+        with db() as c:
+            if u['role']=='reviewer':rows=c.execute('SELECT a.*,c.title,c.reward FROM v05_applications a JOIN campaigns c ON c.id=a.cid WHERE a.reviewer=? ORDER BY a.created DESC',(u['id'],)).fetchall()
+            else:rows=c.execute('SELECT c.*,m.status,m.opens,m.closes,(SELECT COUNT(*) FROM v05_applications a WHERE a.cid=c.id) AS applicants FROM campaigns c LEFT JOIN v05_campaigns m ON m.cid=c.id WHERE c.owner=? ORDER BY c.id DESC',(u['id'],)).fetchall()
+        return render('''<h1>내 대시보드</h1><section><b>{{u.plan}}</b> · {{u.name}}<p><a class="btn" href="/profile">프로필 관리</a> <a class="btn light" href="/ads">광고센터</a> {% if u.role=='reviewer' %}<a class="btn light" href="/portfolio">포트폴리오</a> <a href="/mediakit">미디어킷</a> <a href="/reviewer/opportunities">수익 기회 전용관</a>{% else %}<a class="btn" href="/campaign/new">공고 작성</a> <a href="/reviewers?saved=1">관심 리뷰어</a> <a href="/brands">브랜드</a> <a href="/campaign/templates">공고 템플릿</a>{% endif %}</p></section><section><h2>{{'신청 및 활동 이력' if u.role=='reviewer' else '내 모집 공고'}}</h2>{% for r in rows %}<p><a href="/campaign/{{r.cid if u.role=='reviewer' else r.id}}">{{r.title}}</a> · {{labels.get(r.status,'모집 중')}} {% if u.role=='advertiser' %}· 신청 {{r.applicants}}명 <a href="/campaign/{{r.id}}/edit">수정</a> <a href="/campaign/{{r.id}}/applicants">신청자 관리</a>{% elif r.status in ['selected','submitted'] %}<a href="/campaign/{{r.cid}}/review">리뷰 등록</a>{% endif %}</p>{% else %}아직 활동 내역이 없습니다.{% endfor %}</section>''',u=u,rows=rows,labels={'applied':'신청','selected':'선정','rejected':'미선정','cancelled':'취소','submitted':'제출','completed':'완료','closed':'마감','open':'모집 등록'})
+    def profile():
+        u=require()
+        if request.method=='POST':
+            # Keep existing form validation and backwards compatibility.
+            visitors=number('visitors'); rawcats=request.form.getlist('categories'); oldcat=text('category',n=100)
+            cats=rawcats or ([oldcat] if oldcat else [])
+            if any(x not in policy.CATEGORIES for x in rawcats):abort(400)
+            inputs=[]
+            for i,ch in enumerate(policy.CHANNELS):
+                if 'sns'+str(i) in request.form:inputs.append((ch,url(request.form.get('sns'+str(i)),True),number('followers'+str(i))))
+            bio=text('bio');business=text('business',n=200);website=url(request.form.get('website'),True)
+            with db() as c:
+                c.execute('UPDATE users SET category=?,channel=?,region=?,visitors=?,public=? WHERE id=?',(cats[0] if cats else oldcat,text('channel',n=100) or next((x[0] for x in inputs if x[1]),u['channel']),text('region',n=100),visitors,int('public' in request.form),u['id']))
+                s.save_profile(c,u['id'],bio,cats,business,website)
+                for ch,link,n in inputs:s.save_channel(c,u['id'],ch,link,n)
+            return redirect('/dashboard')
+        with db() as c:p,links=profile_data(c,u['id'])
+        return render('<h1>프로필 관리</h1><section><form method="post">'+F+'''<label>자기소개<textarea name="bio">{{p.bio if p else ''}}</textarea></label><label>활동 지역<input name="region" value="{{u.region}}"></label><label>일 방문자 (자기 신고)<input name="visitors" type="number" min="0" value="{{u.visitors}}"></label><h3>활동 분야</h3><div class="grid">'''+CAT+'''</div>{% if u.role=='reviewer' %}<h3>SNS 활동 채널</h3>{% for ch in channels %}{% set l=links.get(ch) %}<label>{{ch}}<input type="url" name="sns{{loop.index0}}" value="{{l.url if l else ''}}" placeholder="채널 URL"><input type="number" min="0" name="followers{{loop.index0}}" value="{{l.followers if l else 0}}" placeholder="팔로워 (자기 신고)"></label>{% endfor %}{% else %}<label>사업자·업체 정보<input name="business" value="{{p.business if p else ''}}"></label><label>업체 홈페이지<input type="url" name="website" value="{{p.website if p else ''}}"></label>{% endif %}<label><input type="checkbox" name="public" {% if u.public %}checked{% endif %}>공개 프로필 및 검색 노출 동의</label><button>저장</button></form></section>''',u=u,p=p,selected=s.categories(p['categories']) if p else [u['category']],links={x['channel']:x for x in links})
+    app.view_functions['profile']=profile
+    def plans():
+        return render('''<h1>요금제</h1><p>구독료와 홍보 광고는 별도 · 거래 수수료 0%</p><p>확정된 전체 혜택을 안내합니다. V0.6·V0.7 표시는 향후 개발 예정이며 결제 자동 연동은 V0.7에서 제공됩니다.</p>{% for role,label in [('reviewer','리뷰어'),('advertiser','광고주')] %}<h2>{{label}}</h2><div class="grid">{% for plan in plans %}<section><b>{{plan}}</b><h2>{{'{:,}'.format(prices[role][loop.index0])}}원 / 월</h2><p>홍보 광고 추가 할인 {{discounts[plan]}}%</p>{% if role=='reviewer' %}<p>{{['체험단 탐색','수익 기회 확대','전문 리뷰어'][loop.index0]}}</p>{% else %}<p>{{['기본 체험단 모집','마케팅 효율 향상','전문 캠페인 운영'][loop.index0]}}</p>{% endif %}</section>{% endfor %}</div><section style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr>{% for col in ['제공 혜택','FREE','PRO','PREMIUM','적용 단계'] %}<th style="padding:12px;background:#fff4db;text-align:left">{{col}}</th>{% endfor %}</tr></thead><tbody>{% for row in benefits[role] %}<tr>{% for v in row %}<td style="padding:12px;border-bottom:1px solid #eee;min-width:90px">{{v}}</td>{% endfor %}</tr>{% endfor %}</tbody></table></section>{% endfor %}''',plans=policy.PLANS,prices=policy.PRICES,discounts=policy.DISCOUNTS,benefits={'reviewer':policy.REVIEWER_BENEFITS,'advertiser':policy.ADVERTISER_BENEFITS})
+    app.view_functions['plans']=plans
+    @app.route('/portfolio',methods=['GET','POST'])
+    def v05_portfolio():
+        u=require('reviewer');uid=u['id']
+        if request.method=='POST':
+            action=request.form.get('action','add')
+            if action=='delete':
+                with db() as c:c.execute('DELETE FROM v05_portfolio WHERE id=? AND uid=?',(number('id'),uid))
+                return redirect('/portfolio')
+            ch=text('channel',True);kind=text('kind',True);cat=text('category',True)
+            if ch not in policy.CHANNELS or cat not in policy.CATEGORIES or kind not in ('게시물','영상','릴스','클립','쇼츠'):abort(400)
+            values=(text('title',True,200),ch,kind,cat,url(request.form.get('url')),url(request.form.get('image'),True),text('description'))
+            if action=='edit':
+                with db() as c:c.execute('UPDATE v05_portfolio SET title=?,channel=?,kind=?,category=?,url=?,image=?,description=? WHERE id=? AND uid=?',(*values,number('id'),uid))
+            else:
+                result=perform(lambda c:s.add_portfolio(c,uid,values))
+                if isinstance(result,tuple):return result
+            return redirect('/portfolio')
+        with db() as c:rows=c.execute('SELECT * FROM v05_portfolio WHERE uid=? ORDER BY id DESC',(uid,)).fetchall()
+        edit=next((r for r in rows if str(r['id'])==request.args.get('edit')),None)
+        return render('<h1>포트폴리오</h1><section><p>{{rows|length}} / {{cap if cap is not none else "무제한"}}개</p><form method="post">'+F+'''<input type="hidden" name="action" value="{{'edit' if edit else 'add'}}"><input type="hidden" name="id" value="{{edit.id if edit else 0}}"><label>제목<input name="title" required value="{{edit.title if edit else ''}}"></label><select name="channel">{% for ch in channels %}<option {% if edit and edit.channel==ch %}selected{% endif %}>{{ch}}</option>{% endfor %}</select><select name="kind">{% for k in ['게시물','영상','릴스','클립','쇼츠'] %}<option {% if edit and edit.kind==k %}selected{% endif %}>{{k}}</option>{% endfor %}</select><select name="category">{% for cat in cats %}<option {% if edit and edit.category==cat %}selected{% endif %}>{{cat}}</option>{% endfor %}</select><label>원본 URL<input type="url" name="url" required value="{{edit.url if edit else ''}}"></label><label>대표 이미지 URL<input type="url" name="image" value="{{edit.image if edit else ''}}"></label><textarea name="description" placeholder="작업물 설명">{{edit.description if edit else ''}}</textarea><button>저장</button></form></section><div class="grid">{% for r in rows %}<section>{% if r.image %}<img src="{{r.image}}" alt="" style="width:100%;max-height:180px;object-fit:cover">{% endif %}<h3><a href="{{r.url}}" target="_blank" rel="noopener noreferrer">{{r.title}}</a></h3><p>{{r.channel}} · {{r.kind}} · {{r.category}}</p><a href="?edit={{r.id}}">수정</a><form method="post">'''+F+'''<input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{r.id}}"><button>삭제</button></form></section>{% endfor %}</div>''',rows=rows,edit=edit,cap=policy.limit(u['plan'],'portfolio'))
+    @app.get('/reviewer/<int:uid>')
+    def v05_reviewer(uid):
+        viewer=user()
+        with db() as c:
+            r=s.one(c,"SELECT * FROM users WHERE id=? AND role='reviewer'",(uid,))
+            if not r or (not r['public'] and (not viewer or viewer['id']!=uid)):abort(404)
+            p,links=profile_data(c,uid)
+            can=bool(viewer and policy.can_view_portfolio(viewer['role'],viewer['plan'],viewer['id'],uid))
+            rows=c.execute('SELECT * FROM v05_portfolio WHERE uid=? ORDER BY id DESC',(uid,)).fetchall() if can else []
+        return render('''<h1>{{r.name}}</h1><section><b>{{r.plan}}</b><p>{{p.bio if p else ''}}</p><p>{{r.region}} · {{topics|join(' · ')}}</p>{% for l in links %}<p><a href="{{l.url}}" target="_blank" rel="noopener noreferrer">{{l.channel}} 바로가기</a> · {{l.followers}}명 (자기 신고)</p>{% endfor %}</section><section><h2>포트폴리오</h2>{% if can %}{% for item in rows %}<p><a href="{{item.url}}" target="_blank" rel="noopener noreferrer">{{item.title}}</a> · {{item.kind}} · {{item.description}}</p>{% else %}등록된 작업물이 없습니다.{% endfor %}{% else %}<p>PRO 이상 광고주만 열람할 수 있습니다.</p><a href="/plans">요금제 보기</a>{% endif %}</section>''',r=r,p=p,links=links,rows=rows,can=can,topics=s.categories(p['categories']) if p else [r['category']])
+    def reviewers():
+        u=user();saved=request.args.get('saved')=='1';cat=request.args.get('category','');q=request.args.get('q','').strip().lower();sort=request.args.get('sort','recent')
+        if saved:require('advertiser')
+        with db() as c:
+            rows=c.execute("SELECT u.id,u.name,u.plan,u.category,u.region,p.categories,p.bio FROM users u LEFT JOIN v05_profiles p ON p.uid=u.id WHERE u.role='reviewer' AND u.public=1 ORDER BY u.id DESC").fetchall()
+            fav=c.execute('SELECT reviewer,created FROM v05_favorite_reviewers WHERE uid=?',(u['id'] if u else 0,)).fetchall();fav={x['reviewer']:x['created'] for x in fav}
+            ads=s.visible_ads(c,'reviewer',cat) if not saved and cat in policy.CATEGORIES else []
+            for ad in ads:c.execute('UPDATE v05_ads SET impressions=impressions+1 WHERE id=?',(ad['id'],))
+        out=[]
+        for r in rows:
+            r=dict(r);r['topics']=s.categories(r.get('categories')) or [r['category']]
+            if (not saved or r['id'] in fav) and (not cat or cat in r['topics']) and (not q or q in (' '.join([r['name'],*r['topics'],r['region'] or ''])).lower()):out.append(r)
+        if sort=='name':out.sort(key=lambda r:r['name'])
+        elif sort=='category':out.sort(key=lambda r:(r['topics'][0] if r['topics'] else '',r['name']))
+        elif saved:out.sort(key=lambda r:fav[r['id']],reverse=True)
+        return render('<h1>{{"관심 리뷰어" if saved else "리뷰어 찾기"}}</h1><form><input name="q" value="{{q}}" placeholder="이름·분야·지역"><select name="category"><option value="">전체 분야</option>{% for c in cats %}<option {% if c==cat %}selected{% endif %}>{{c}}</option>{% endfor %}</select><select name="sort">{% for k,v in [("recent","최근순"),("name","이름순"),("category","카테고리순")] %}<option value="{{k}}" {% if sort==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select>{% if saved %}<input type="hidden" name="saved" value="1">{% endif %}<button>검색</button></form>{% if u and u.role=="advertiser" %}<a href="/reviewers?saved=1">관심 리뷰어</a> · <a href="/reviewers">전체</a>{% endif %}{% if ads %}<section><h2>홍보 리뷰어 · 광고</h2>{% for a in ads %}<p><a href="/ads/{{a.id}}/visit">{{a.name}}</a></p>{% endfor %}</section>{% endif %}<div class="grid">{% for r in rows %}<section><h3><a href="/reviewer/{{r.id}}">{{r.name}}</a> · {{r.plan}}</h3><p>{{r.topics|join(" · ")}} · {{r.region}}</p>{% if u and u.role=="advertiser" %}<form method="post" action="/reviewers/favorite">'+F+'<input type="hidden" name="reviewer" value="{{r.id}}"><input type="hidden" name="saved" value="{{1 if saved else 0}}"><button name="remove" value="{{1 if r.id in fav else 0}}">{{"저장 해제" if r.id in fav else "관심 등록"}}</button></form>{% endif %}</section>{% else %}<p>해당 조건의 리뷰어가 없습니다.</p>{% endfor %}</div>',rows=out,u=u,saved=saved,cat=cat,q=q,sort=sort,fav=fav,ads=ads)
+    def advertiser():
+        if request.path=='/reviewers':return reviewers()
+        u=user();cat=request.args.get('category','')
+        with db() as c:
+            rows=c.execute("SELECT u.id,u.name,u.plan,u.category,p.categories,p.business FROM users u LEFT JOIN v05_profiles p ON p.uid=u.id WHERE u.role='advertiser' AND u.public=1 ORDER BY u.id DESC").fetchall()
+            ads=s.visible_ads(c,'advertiser',cat) if cat in policy.CATEGORIES else []
+            for a in ads:c.execute('UPDATE v05_ads SET impressions=impressions+1 WHERE id=?',(a['id'],))
+        rows=[r for r in rows if not cat or cat in (s.categories(r['categories']) or [r['category']])]
+        return render('''<h1>광고주 센터</h1>{% if u and u.role=='advertiser' %}<a class="btn" href="/dashboard">내 공고 관리</a> <a class="btn" href="/campaign/new">공고 등록</a>{% endif %}<form><select name="category"><option value="">광고 분야 선택</option>{% for c in cats %}<option {% if c==cat %}selected{% endif %}>{{c}}</option>{% endfor %}</select><button>보기</button></form>{% if ads %}<section><h2>홍보 광고주 · 광고</h2>{% for a in ads %}<a href="/ads/{{a.id}}/visit">{{a.name}}</a>{% endfor %}</section>{% endif %}<section><h2>공개 광고주</h2>{% for r in rows %}<p><a href="/advertiser/{{r.id}}">{{r.name}}</a> · {{r.business or ''}} · {{r.plan}}</p>{% else %}공개 광고주가 없습니다.{% endfor %}</section>''',u=u,cat=cat,rows=rows,ads=ads)
+    app.view_functions['advertiser']=advertiser
+    @app.get('/advertiser/<int:uid>')
+    def v05_advertiser(uid):
+        with db() as c:
+            r=s.one(c,"SELECT * FROM users WHERE id=? AND role='advertiser' AND public=1",(uid,));p,links=profile_data(c,uid)
+            if not r:abort(404)
+            rows=c.execute('SELECT c.*,m.status,m.opens,m.closes FROM campaigns c LEFT JOIN v05_campaigns m ON m.cid=c.id WHERE c.owner=? ORDER BY c.id DESC',(uid,)).fetchall()
+            rows=[x for x in rows if not x['status'] or (x['status']=='open' and x['opens']<=s.today()<=x['closes'])]
+            brands=c.execute('SELECT name,description FROM v05_brands WHERE uid=? ORDER BY id DESC',(uid,)).fetchall()
+        return render('''<h1>{{r.name}}</h1><section><p>{{p.business if p else ''}}</p><p>{{p.bio if p else ''}}</p>{% if p and p.website %}<a href="{{p.website}}" rel="noopener noreferrer">업체 홈페이지</a>{% endif %}</section><section><h2>브랜드</h2>{% for b in brands %}<p>{{b.name}} · {{b.description}}</p>{% else %}등록 브랜드가 없습니다.{% endfor %}</section><section><h2>모집 공고</h2>{% for x in rows %}<p><a href="/campaign/{{x.id}}">{{x.title}}</a></p>{% endfor %}</section>''',r=r,p=p,rows=rows,brands=brands)
+    @app.post('/reviewers/favorite')
+    def v05_favorite():
+        u=require('advertiser');result=perform(lambda c:s.save_favorite(c,u['id'],number('reviewer'),request.form.get('remove')=='1'))
+        return result if isinstance(result,tuple) else redirect('/reviewers'+('?saved=1' if request.form.get('saved')=='1' else ''))
+    @app.route('/brands',methods=['GET','POST'])
+    def v05_brands():
+        u=require('advertiser');uid=u['id']
+        if request.method=='POST':
+            def change(c):
+                locked=s.lock_user(c,uid)
+                if request.form.get('action')=='delete':c.execute('DELETE FROM v05_brands WHERE id=? AND uid=?',(number('id'),uid));return
+                if request.form.get('action')=='edit':c.execute('UPDATE v05_brands SET name=?,description=? WHERE id=? AND uid=?',(text('name',True,200),text('description'),number('id'),uid));return
+                if not policy.allowed(locked['plan'],'brand',s.count(c,'SELECT COUNT(*) AS n FROM v05_brands WHERE uid=?',(uid,))):raise ValueError('브랜드 등록 한도')
+                c.execute('INSERT INTO v05_brands(uid,name,description) VALUES(?,?,?)',(uid,text('name',True,200),text('description')))
+            result=perform(change);return result if isinstance(result,tuple) else redirect('/brands')
+        with db() as c:rows=c.execute('SELECT * FROM v05_brands WHERE uid=? ORDER BY id DESC',(uid,)).fetchall()
+        return render('<h1>브랜드 관리</h1><section><form method="post">'+F+'<input name="name" required placeholder="브랜드명"><textarea name="description" placeholder="브랜드 정보"></textarea><button>등록</button></form></section>{% for r in rows %}<section><form method="post">'+F+'<input type="hidden" name="id" value="{{r.id}}"><input name="name" value="{{r.name}}"><textarea name="description">{{r.description}}</textarea><button name="action" value="edit">수정</button><button name="action" value="delete">삭제</button></form></section>{% endfor %}',rows=rows)
+    campaign_form='''<h1>{{heading}}</h1><section><form method="post">'''+F+'''{% for k,n in [('title','제목'),('category','분야'),('channel','채널'),('region','지역'),('minimum','최소 방문자'),('reward','원고료'),('capacity','모집 인원')] %}<label>{{n}}{% if k in ['minimum','reward','capacity'] %}<input name="{{k}}" type="number" min="{{1 if k=='capacity' else 0}}" value="{{r.get(k,1 if k=='capacity' else 0)}}" required>{% elif k=='category' or k=='channel' %}<select name="{{k}}">{% for v in ((cats if k=='category' else channels)|list + ([r[k]] if r.get(k) and r[k] not in (cats if k=='category' else channels) else [])) %}<option {% if v==r.get(k) %}selected{% endif %}>{{v}}</option>{% endfor %}</select>{% else %}<input name="{{k}}" value="{{r.get(k,'')}}" required>{% endif %}</label>{% endfor %}<label>모집 시작일<input type="date" name="opens" value="{{r.get('opens',today)}}" required></label><label>모집 마감일<input type="date" name="closes" value="{{r.get('closes',default_end)}}" required></label><label>제공 혜택<input name="benefit" value="{{r.get('benefit','')}}"></label><label>신청 조건<textarea name="conditions">{{r.get('conditions','')}}</textarea></label><label>모집 상세 내용<textarea name="description">{{r.get('description','')}}</textarea></label><button>저장</button></form></section>'''
+    def campaign_values():
+        start=day('opens',s.today());end=day('closes',(date.fromisoformat(s.today())+timedelta(days=30)).isoformat())
+        if end<start:abort(400)
+        return (text('title',True,200),text('category',True,100),text('channel',True,100),text('region',True,100),number('minimum'),number('reward'),number('capacity')), (start,end,text('benefit'),text('conditions'),text('description',n=8000))
+    def campaign_data(c,cid):
+        r=s.one(c,'SELECT * FROM campaigns WHERE id=?',(cid,));m=s.one(c,'SELECT * FROM v05_campaigns WHERE cid=?',(cid,))
+        return r,m
+    def campaign_dict(r,m):return {**dict(r),**(dict(m) if m else {})}
+    def campaign_view():
+        u=require('advertiser');uid=u['id']
+        if request.method=='POST':
+            values,meta=campaign_values();result=perform(lambda c:s.add_campaign(c,uid,values,meta))
+            return result if isinstance(result,tuple) else redirect('/')
+        r={};copy_id=request.args.get('copy',type=int);template_id=request.args.get('template',type=int)
+        if copy_id or template_id:
+            if not policy.paid(u['plan']):abort(403)
+            with db() as c:
+                if copy_id:
+                    old,m=campaign_data(c,copy_id)
+                    if not old or old['owner']!=uid:abort(404)
+                    r=campaign_dict(old,m);r.pop('opens',None);r.pop('closes',None)
+                else:
+                    t=s.one(c,'SELECT payload FROM v05_templates WHERE id=? AND uid=?',(template_id,uid))
+                    if not t:abort(404)
+                    r=json.loads(t['payload']);r.pop('opens',None);r.pop('closes',None)
+        return render(campaign_form,r=r,heading='공고 등록',today=s.today(),default_end=(date.fromisoformat(s.today())+timedelta(days=30)).isoformat())
+    app.view_functions['campaign']=campaign_view
+    @app.route('/campaign/<int:cid>/edit',methods=['GET','POST'])
+    def v05_edit_campaign(cid):
+        u=require('advertiser');uid=u['id']
+        with db() as c:
+            r,m=campaign_data(c,cid)
+            if not r or r['owner']!=uid:abort(404)
+        if request.method=='POST':
+            values,meta=campaign_values()
+            def edit(c):
+                locked=s.lock_user(c,uid);c.execute('UPDATE campaigns SET id=id WHERE id=?',(cid,))
+                if values[-1]<1 or values[-1]<s.count(c,"SELECT COUNT(*) AS n FROM v05_applications WHERE cid=? AND status IN ('selected','submitted','completed')",(cid,)):raise ValueError('선정 인원보다 적게 변경할 수 없습니다.')
+                if meta[0]>s.today() and not policy.paid(locked['plan']):raise ValueError('예약 등록은 PRO 이상')
+                c.execute('UPDATE campaigns SET title=?,category=?,channel=?,region=?,minimum=?,reward=?,capacity=? WHERE id=? AND owner=?',(*values,cid,uid))
+                c.execute('INSERT INTO v05_campaigns(cid,opens,closes,benefit,conditions,description) VALUES(?,?,?,?,?,?) ON CONFLICT(cid) DO UPDATE SET opens=excluded.opens,closes=excluded.closes,benefit=excluded.benefit,conditions=excluded.conditions,description=excluded.description',(cid,*meta))
+            result=perform(edit);return result if isinstance(result,tuple) else redirect('/campaign/'+str(cid))
+        return render(campaign_form,r=campaign_dict(r,m),heading='공고 수정',today=s.today(),default_end=(date.fromisoformat(s.today())+timedelta(days=30)).isoformat())
+    def detail(cid):
+        u=user()
+        with db() as c:
+            r,m=campaign_data(c,cid)
+            if not r:abort(404)
+            own=bool(u and u['id']==r['owner']);a=s.one(c,'SELECT * FROM v05_applications WHERE cid=? AND reviewer=?',(cid,u['id'] if u else 0))
+            if m and m['opens']>s.today() and not own:abort(404)
+            n=s.count(c,"SELECT COUNT(*) AS n FROM v05_applications WHERE cid=? AND status<>'cancelled'",(cid,))
+        return render('<h1>{{r.title}}</h1><section><p>{{r.category}} · {{r.channel}} · {{r.region}}</p><p>모집 {{r.capacity}}명 · 신청 {{n}}명 · 원고료 {{r.reward}}원</p><p>최소 방문자 {{r.minimum}}명</p>{% if m %}<p>모집 {{m.opens}} ~ {{m.closes}}</p><p>제공 혜택: {{m.benefit}}</p><p>신청 조건: {{m.conditions}}</p><p style="white-space:pre-wrap">{{m.description}}</p>{% endif %}<p>{{"모집 중" if opened else "모집 종료 또는 예정"}}</p>{% if own %}<a class="btn" href="/campaign/{{r.id}}/edit">수정</a> <a class="btn" href="/campaign/{{r.id}}/applicants">신청자 관리</a> <a href="/match/{{r.id}}">리뷰어 추천</a><form method="post" action="/campaign/{{r.id}}/close">'+F+'<button>모집 마감</button></form>{% if u.plan!="FREE" %}<a href="/campaign/new?copy={{r.id}}">공고 복제</a> <form method="post" action="/campaign/templates">'+F+'<input type="hidden" name="cid" value="{{r.id}}"><input name="name" placeholder="템플릿 이름" required><button>템플릿 저장</button></form>{% endif %}{% elif u and u.role=="reviewer" %}{% if a and a.status!="cancelled" %}<p>신청 상태: {{labels.get(a.status,a.status)}}</p>{% if a.status=="applied" %}<form method="post" action="/campaign/{{r.id}}/cancel">'+F+'<button>신청 취소</button></form>{% elif a.status in ["selected","submitted"] %}<a class="btn" href="/campaign/{{r.id}}/review">리뷰 등록</a>{% endif %}{% elif opened %}<form method="post" action="/campaign/{{r.id}}/apply">'+F+'<textarea name="message" placeholder="신청 메시지"></textarea><button>체험단 신청</button></form>{% endif %}{% elif not u and opened %}<a class="btn" href="/login">로그인 후 신청</a>{% endif %}</section>',u=u,r=r,m=m,own=own,a=a,n=n,opened=s.campaign_open(r,m),labels={'applied':'신청','selected':'선정','submitted':'제출','rejected':'미선정','completed':'완료'})
+    app.view_functions['detail']=detail
+    @app.post('/campaign/<int:cid>/close')
+    def v05_close(cid):
+        u=require('advertiser')
+        with db() as c:
+            r,m=campaign_data(c,cid)
+            if not r or r['owner']!=u['id']:abort(404)
+            c.execute('UPDATE campaigns SET id=id WHERE id=?',(cid,))
+            c.execute("INSERT INTO v05_campaigns(cid,status,opens,closes) VALUES(?,'closed',?,?) ON CONFLICT(cid) DO UPDATE SET status='closed'",(cid,s.today(),s.today()))
+        return redirect('/campaign/'+str(cid))
+    @app.post('/campaign/<int:cid>/apply')
+    def v05_apply(cid):
+        u=require('reviewer');result=perform(lambda c:s.apply(c,u['id'],cid,text('message')))
+        return result if isinstance(result,tuple) else redirect('/campaign/'+str(cid))
+    @app.post('/campaign/<int:cid>/cancel')
+    def v05_cancel(cid):
+        u=require('reviewer')
+        with db() as c:
+            c.execute('UPDATE campaigns SET id=id WHERE id=?',(cid,))
+            c.execute("UPDATE v05_applications SET status='cancelled' WHERE cid=? AND reviewer=? AND status='applied'",(cid,u['id']))
+        return redirect('/campaign/'+str(cid))
+    @app.route('/campaign/<int:cid>/applicants',methods=['GET','POST'])
+    def v05_applicants(cid):
+        u=require('advertiser');uid=u['id']
+        with db() as c:
+            r,m=campaign_data(c,cid)
+            if not r or r['owner']!=uid:abort(404)
+        if request.method=='POST':
+            who=number('reviewer');status=text('status',True)
+            if status=='completed':
+                with db() as c:
+                    c.execute('UPDATE campaigns SET id=id WHERE id=?',(cid,))
+                    c.execute("UPDATE v05_applications SET status='completed' WHERE cid=? AND reviewer=? AND status='submitted'",(cid,who))
+            else:
+                result=perform(lambda c:s.decide(c,uid,cid,who,status))
+                if isinstance(result,tuple):return result
+            return redirect('/campaign/'+str(cid)+'/applicants')
+        with db() as c:rows=c.execute('SELECT a.*,u.name FROM v05_applications a JOIN users u ON u.id=a.reviewer WHERE a.cid=? ORDER BY a.created DESC',(cid,)).fetchall()
+        return render('<h1>신청자 관리</h1><h2>{{r.title}}</h2>{% for a in rows %}<section><h3><a href="/reviewer/{{a.reviewer}}">{{a.name}}</a></h3><p>{{a.message}} · {{labels.get(a.status,a.status)}}</p>{% if a.review_url %}<p><a href="{{a.review_url}}" rel="noopener noreferrer">{{a.review_title}}</a> · {{a.review_note}}</p>{% endif %}<form method="post">'+F+'<input type="hidden" name="reviewer" value="{{a.reviewer}}">{% if a.status in ["applied","selected","rejected"] %}<button name="status" value="selected">선정</button><button name="status" value="rejected">미선정</button>{% elif a.status=="submitted" %}<button name="status" value="completed">완료 확인</button>{% endif %}</form></section>{% else %}<section>신청자가 없습니다.</section>{% endfor %}',r=r,rows=rows,labels={'applied':'신청','selected':'선정','rejected':'미선정','cancelled':'취소','submitted':'리뷰 제출','completed':'완료'})
+    @app.route('/campaign/<int:cid>/review',methods=['GET','POST'])
+    def v05_review(cid):
+        u=require('reviewer');uid=u['id']
+        with db() as c:
+            a=s.one(c,'SELECT * FROM v05_applications WHERE cid=? AND reviewer=?',(cid,uid));r,_=campaign_data(c,cid)
+            if not a or not r or a['status'] not in ('selected','submitted'):abort(403)
+        if request.method=='POST':
+            link=url(request.form.get('url'));title=text('title',True,200);note=text('note')
+            with db() as c:
+                c.execute('UPDATE campaigns SET id=id WHERE id=?',(cid,))
+                c.execute("UPDATE v05_applications SET review_url=?,review_title=?,review_note=?,status='submitted' WHERE cid=? AND reviewer=? AND status IN ('selected','submitted')",(link,title,note,cid,uid))
+            return redirect('/dashboard')
+        return render('<h1>리뷰 등록</h1><section><h2>{{r.title}}</h2></section><section style="background:linear-gradient(110deg,#fff4db,#fce9e8,#e4ddf7)"><small>KEYWORD LAB · 키워드 설계소</small><h2>정성껏 작성한 리뷰, 검색 노출까지 준비하셨나요?</h2><p>리뷰 등록 전 SEO 원고 진단, 키워드 분석, 콘텐츠 기획으로 완성도를 높여보세요.</p><a class="btn" target="_blank" rel="noopener noreferrer" href="https://keyword-lab.onrender.com/">키워드 설계소 이용하기</a></section><section><form method="post">'+F+'<label>리뷰 제목<input name="title" value="{{a.review_title}}" required></label><label>게시물 주소<input type="url" name="url" value="{{a.review_url}}" required></label><textarea name="note" placeholder="광고주 전달 내용">{{a.review_note}}</textarea><button>리뷰 제출</button></form></section>',r=r,a=a)
+    @app.route('/campaign/templates',methods=['GET','POST'])
+    def v05_templates():
+        u=require('advertiser');uid=u['id']
+        if not policy.paid(u['plan']):return render('<h1>공고 템플릿</h1><section>PRO 이상 회원 전용입니다. <a href="/plans">요금제</a></section>'),403
+        if request.method=='POST':
+            def change(c):
+                locked=s.lock_user(c,uid)
+                if request.form.get('action')=='delete':c.execute('DELETE FROM v05_templates WHERE id=? AND uid=?',(number('id'),uid));return
+                r,m=campaign_data(c,number('cid'))
+                if not r or r['owner']!=uid:abort(404)
+                if not policy.allowed(locked['plan'],'template',s.count(c,'SELECT COUNT(*) AS n FROM v05_templates WHERE uid=?',(uid,))):raise ValueError('템플릿 한도')
+                values=campaign_dict(r,m);values={k:values[k] for k in ['title','category','channel','region','minimum','reward','capacity','benefit','conditions','description'] if k in values}
+                c.execute('INSERT INTO v05_templates(uid,name,payload) VALUES(?,?,?)',(uid,text('name',True,200),json.dumps(values,ensure_ascii=False)))
+            result=perform(change);return result if isinstance(result,tuple) else redirect('/campaign/templates')
+        with db() as c:rows=c.execute('SELECT * FROM v05_templates WHERE uid=? ORDER BY id DESC',(uid,)).fetchall()
+        return render('<h1>공고 템플릿</h1><p>내 공고 상세 화면에서 템플릿을 저장할 수 있습니다.</p>{% for r in rows %}<section><b>{{r.name}}</b> <a class="btn" href="/campaign/new?template={{r.id}}">불러오기</a><form method="post">'+F+'<input type="hidden" name="id" value="{{r.id}}"><button name="action" value="delete">삭제</button></form></section>{% endfor %}',rows=rows)
+    @app.get('/reviewer/opportunities')
+    def v05_opportunities():
+        u=require('reviewer')
+        if not policy.paid(u['plan']):return render('<h1>수익 기회 전용관</h1><section>PRO 이상 회원 전용입니다. 기존 외부 체험단 기본 검색은 무료로 이용할 수 있습니다. <a href="/plans">요금제 보기</a></section>'),403
+        mode=request.args.get('mode','new')
+        if mode not in ('new','cash','high'):abort(400)
+        if mode=='high' and not policy.premium(u['plan']):abort(403)
+        minimum=request.args.get('minimum',100000,type=int)
+        if minimum is None or minimum<1:minimum=100000
+        now=s.today();since=(date.fromisoformat(now)-timedelta(days=6)).isoformat()
+        with db() as c:
+            external_sql="SELECT source,url,title,deadline,fee,first_seen FROM external_campaigns WHERE COALESCE(hidden,0)=0 AND deadline>=?"
+            internal_sql="SELECT c.id,c.title,c.reward,c.created,m.closes FROM campaigns c LEFT JOIN v05_campaigns m ON c.id=m.cid WHERE (m.cid IS NULL OR (m.status='open' AND m.opens<=? AND m.closes>=?))"
+            args=[now];args2=[now,now]
+            if mode=='new':external_sql+=' AND first_seen>=?';args.append(since);internal_sql+=' AND c.created>=?';args2.append(since)
+            else:
+                amount=minimum if mode=='high' else 1;external_sql+=' AND fee>=?';args.append(amount);internal_sql+=' AND c.reward>=?';args2.append(amount)
+            external=c.execute(external_sql+(' ORDER BY first_seen DESC' if mode=='new' else ' ORDER BY fee DESC,first_seen DESC')+' LIMIT 100',args).fetchall()
+            internal=c.execute(internal_sql+(' ORDER BY c.created DESC' if mode=='new' else ' ORDER BY c.reward DESC,c.id DESC')+' LIMIT 100',args2).fetchall()
+        return render('''<h1>수익 기회 전용관</h1><div class="tabs"><a href="?mode=new">신규 체험단 (최근 7일)</a><a href="?mode=cash">현금 원고료 공고</a>{% if u.plan=='PREMIUM' %}<a href="?mode=high">고액 원고료</a>{% endif %}</div>{% if mode=='high' %}<form><input type="hidden" name="mode" value="high"><label>최소 현금 원고료<input type="number" min="1" name="minimum" value="{{minimum}}"></label><button>검색</button></form>{% endif %}<p>확인된 현금 원고료만 사용하며 포인트·상품 가치는 원고료에 합산하지 않습니다.</p><section><h2>외부 체험단</h2>{% for r in external %}<p><a href="{{r.url}}" target="_blank" rel="noopener noreferrer">{{r.title}}</a> · {{r.source}} · {{'{:,}'.format(r.fee)+'원' if r.fee is not none else '현금 원고료 미확인'}} · {{r.deadline}}</p>{% else %}조건에 맞는 공고가 없습니다.{% endfor %}</section><section><h2>자체 체험단</h2>{% for r in internal %}<p><a href="/campaign/{{r.id}}">{{r.title}}</a> · 원고료 {{'{:,}'.format(r.reward)}}원</p>{% else %}조건에 맞는 공고가 없습니다.{% endfor %}</section>''',u=u,mode=mode,minimum=minimum,external=external,internal=internal)
+    @app.get('/mediakit')
+    def v05_mediakit():
+        u=require('reviewer');uid=u['id']
+        if not policy.paid(u['plan']):return render('<h1>미디어킷</h1><section>PRO 이상 회원에게 제공됩니다. <a href="/plans">요금제 보기</a></section>'),403
+        with db() as c:
+            p,links=profile_data(c,uid);rows=c.execute('SELECT * FROM v05_portfolio WHERE uid=? ORDER BY id DESC',(uid,)).fetchall()
+            done=s.count(c,"SELECT COUNT(*) AS n FROM v05_applications WHERE reviewer=? AND status='completed'",(uid,))
+        advanced=policy.premium(u['plan'])
+        if request.args.get('format')=='pdf':
+            if not advanced:abort(403)
+            from v05_mediakit import make_pdf
+            buf=make_pdf(u,p,links,rows,done);return send_file(buf,mimetype='application/pdf',as_attachment=True,download_name='reviewer-mediakit.pdf')
+        return render('''<h1>리뷰어 미디어킷</h1><section style="background:#f4edf8"><small>REVIEWER MEDIA KIT · {{'PREMIUM' if advanced else 'PRO'}}</small><h2>{{u.name}}</h2><p>{{p.bio if p else ''}}</p><p>{{u.region}} · {{topics|join(' · ')}}</p><h3>SNS 활동 채널</h3>{% for l in links %}<p><a href="{{l.url}}">{{l.channel}}</a> · {{l.followers}}명 (자기 신고)</p>{% endfor %}{% if advanced %}<h3>협업 완료 {{done}}건</h3>{% endif %}<h3>대표 작업물</h3><div class="grid">{% for x in rows %}<section>{% if advanced and x.image %}<img src="{{x.image}}" alt="" style="max-width:100%">{% endif %}<a href="{{x.url}}">{{x.title}}</a> · {{x.kind}}</section>{% endfor %}</div>{% if advanced %}<a class="btn" href="?format=pdf">PDF 다운로드</a>{% else %}<a href="/plans">PREMIUM 미디어킷 PDF</a>{% endif %}</section>''',u=u,p=p,links=links,rows=rows if advanced else rows[:3],advanced=advanced,done=done,topics=s.categories(p['categories']) if p else [u['category']])
+    @app.route('/ads',methods=['GET','POST'])
+    def v05_ads():
+        u=require();uid=u['id'];role=u['role'];cat=request.args.get('category',policy.CATEGORIES[0]);starts=request.args.get('starts',s.today())
+        if cat not in policy.CATEGORIES:abort(400)
+        try:
+            starts=date.fromisoformat(starts).isoformat();date.fromisoformat(starts)+timedelta(days=max(policy.AD_PRICES[role]))
+        except (ValueError,OverflowError):abort(400)
+        if request.method=='POST':
+            if request.form.get('action')=='cancel':
+                def cancel(c):
+                    r=s.one(c,'SELECT * FROM v05_ads WHERE id=? AND uid=?',(number('id'),uid))
+                    if not r or r['status']!='pending':raise ValueError('취소할 수 없는 광고')
+                    s.ad_lock(c,r['role'],r['category']);c.execute("UPDATE v05_ads SET status='stopped' WHERE id=? AND uid=? AND status='pending'",(r['id'],uid))
+                result=perform(cancel)
+            else:result=perform(lambda c:s.request_ad(c,uid,text('category',True),number('days'),day('starts',s.today())))
+            return result if isinstance(result,tuple) else redirect('/ads')
+        with db() as c:
+            offers=[{'days':d,'base':p,'price':policy.ad_price(role,d,u['plan']),'normal':policy.AD_DAILY[role]*d,'available':s.available(c,role,cat,starts,(date.fromisoformat(starts)+timedelta(days=d)).isoformat())} for d,p in policy.AD_PRICES[role].items()]
+            rows=c.execute('SELECT * FROM v05_ads WHERE uid=? ORDER BY id DESC',(uid,)).fetchall()
+        return render('<h1>광고센터</h1><p>카테고리별 최대 {{slots}}자리 · {{u.plan}} 추가 할인 {{discount}}% · 결제 자동 연동 전 신청/관리 단계</p>{% if not u.public %}<p>광고를 노출하려면 <a href="/profile">공개 프로필 설정</a>이 필요합니다.</p>{% endif %}<section><form method="get"><select name="category">{% for c in cats %}<option {% if c==cat %}selected{% endif %}>{{c}}</option>{% endfor %}</select><input type="date" name="starts" min="{{today}}" value="{{starts}}"><button>잔여 자리 확인</button></form></section><div class="grid">{% for o in offers %}<section><h2>{{o.days}}일 광고</h2><p>정상가 {{"{:,}".format(o.normal)}}원</p><h3>{{"{:,}".format(o.price)}}원</h3><p>잔여 {{o.available}}자리</p><form method="post">'+F+'<input type="hidden" name="category" value="{{cat}}"><input type="hidden" name="starts" value="{{starts}}"><input type="hidden" name="days" value="{{o.days}}"><button {% if not o.available or starts<today %}disabled{% endif %}>{{"광고 신청" if o.available and starts>=today else "신청 불가"}}</button></form></section>{% endfor %}</div><section><h2>내 광고 내역</h2>{% for a in rows %}<p>{{a.category}} · {{a.days}}일 · {{a.price}}원 · {{a.starts}} ~ {{a.ends}} (종료일 제외) · {{"기간 종료" if a.ends<=today else labels.get(a.status,a.status)}} · 노출 {{a.impressions}} · 클릭 {{a.clicks}} · CTR {{"%.1f"|format(100*a.clicks/a.impressions if a.impressions else 0)}}%</p>{% if a.status=="pending" %}<form method="post">'+F+'<input type="hidden" name="id" value="{{a.id}}"><button name="action" value="cancel">신청 취소</button></form>{% endif %}{% else %}광고 신청 내역이 없습니다.{% endfor %}</section>',u=u,offers=offers,rows=rows,cat=cat,starts=starts,today=s.today(),slots=policy.AD_SLOTS[role],discount=policy.DISCOUNTS[u['plan']],labels={'pending':'승인·결제 확인 대기','active':'승인 / 기간 내 집행','stopped':'중지','rejected':'거절'})
+    @app.get('/ads/<int:aid>/visit')
+    def v05_ad_visit(aid):
+        with db() as c:
+            a=s.one(c,"SELECT a.* FROM v05_ads a JOIN users u ON u.id=a.uid WHERE a.id=? AND a.status='active' AND a.starts<=? AND a.ends>? AND u.public=1",(aid,s.today(),s.today()))
+            if not a:abort(404)
+            c.execute('UPDATE v05_ads SET clicks=clicks+1 WHERE id=?',(aid,))
+        return redirect(('/reviewer/' if a['role']=='reviewer' else '/advertiser/')+str(a['uid']))
+    @app.route('/admin/ads',methods=['GET','POST'])
+    def v05_admin_ads():
+        admin()
+        if request.method=='POST':
+            if request.form.get('status')=='active' and request.form.get('payment_confirmed')!='1':abort(400)
+            result=perform(lambda c:s.change_ad(c,number('id'),text('status',True)))
+            return result if isinstance(result,tuple) else redirect('/admin/ads')
+        with db() as c:
+            rows=c.execute('SELECT a.*,u.name FROM v05_ads a JOIN users u ON u.id=a.uid ORDER BY a.id DESC').fetchall()
+            sales=c.execute("SELECT role,days,COUNT(*) AS n,SUM(price) AS total FROM v05_ads WHERE paid_at<>'' GROUP BY role,days ORDER BY role,days").fetchall()
+        return render('<h1>관리자 광고 관리</h1><p>결제 자동 연동 전: 실제 입금 확인 후 관리자가 승인합니다.</p><section><h2>상품별 결제 확인 금액</h2><p>환불 자동 연동 전 · 관리자 확인 기준</p>{% for x in sales %}<p>{{"리뷰어" if x.role=="reviewer" else "광고주"}} {{x.days}}일 · {{x.n}}건 · {{"{:,}".format(x.total)}}원</p>{% else %}확인된 결제 내역이 없습니다.{% endfor %}</section>{% for a in rows %}<section><b>{{a.name}} · {{a.category}} · {{a.role}}</b><p>{{a.starts}} ~ {{a.ends}} · {{a.price}}원 · {{a.status}} · 노출 {{a.impressions}} / 클릭 {{a.clicks}}</p>{% if a.status in ["pending","active"] %}<form method="post">'+F+'<input type="hidden" name="id" value="{{a.id}}">{% if a.status=="pending" %}<label><input type="checkbox" name="payment_confirmed" value="1">결제 확인</label><button name="status" value="active">승인·집행</button><button name="status" value="rejected">거절</button>{% endif %}<button name="status" value="stopped">중지</button></form>{% endif %}</section>{% else %}<section>광고 신청이 없습니다.</section>{% endfor %}',rows=rows,sales=sales)
+    @app.route('/admin/members',methods=['GET','POST'])
+    def v05_admin_members():
+        admin()
+        if request.method=='POST':
+            plan=text('plan',True)
+            if plan not in policy.PLANS:abort(400)
+            with db() as c:c.execute('UPDATE users SET plan=? WHERE id=?',(plan,number('uid')))
+            return redirect('/admin/members')
+        with db() as c:rows=c.execute('SELECT id,email,name,role,plan FROM users ORDER BY id DESC').fetchall()
+        return render('<h1>관리자 회원 요금제 관리</h1>{% for u in rows %}<section><b>{{u.name}} · {{u.email}} · {{u.role}}</b><form method="post">'+F+'<input type="hidden" name="uid" value="{{u.id}}"><select name="plan">{% for p in plans %}<option {% if p==u.plan %}selected{% endif %}>{{p}}</option>{% endfor %}</select><button>권한 변경</button></form></section>{% endfor %}',rows=rows,plans=policy.PLANS)
