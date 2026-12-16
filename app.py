@@ -150,13 +150,17 @@ def register():
  return page('<section class="v12-auth"><h1>회원가입</h1>{% if request.args.get("retry") %}<p>보안 세션이 만료되었습니다. 정보를 다시 입력해 주세요.</p>{% endif %}<form method="post">'+F+'<input type="hidden" name="next" value="{{destination}}"><label>닉네임<input name="name" maxlength="60" required></label><label>휴대폰 번호<input type="tel" name="phone" placeholder="010-0000-0000"></label><label>이메일<input type="email" name="email" required></label><label>비밀번호<input type="password" name="password" minlength="8" required></label><label>비밀번호 확인<input type="password" name="password_confirm" minlength="8" required></label><select name="role" id="signup-role"><option value="reviewer">리뷰어</option><option value="advertiser" {% if request.args.get("role")=="advertiser" %}selected{% endif %}>광고주</option></select><div id="business-fields"><label>업체명<input name="business" maxlength="100"></label><label>업종 분야<select name="industry"><option value="">선택</option>{% for cat in cats %}<option>{{cat}}</option>{% endfor %}</select></label></div><script>function signupRole(){const a=document.getElementById("signup-role").value==="advertiser";const b=document.getElementById("business-fields");b.hidden=!a;b.querySelectorAll("input,select").forEach(x=>{x.required=a;x.disabled=!a})}document.getElementById("signup-role").addEventListener("change",signupRole);signupRole()</script><h3>리뷰어 SNS 주제 (복수 선택)</h3><div class="grid">{% for cat in cats %}<label><input type="checkbox" name="categories" value="{{cat}}">{{cat}}</label>{% endfor %}</div><button>가입</button></form></section>',cats=__import__('v05_policy').CATEGORIES,destination=safe_return(request.args.get('next')))
 @app.route('/login',methods=['GET','POST'])
 def login():
+ error=''; email=''; destination=safe_return(request.values.get('next'))
  if request.method=='POST':
-  with db() as c:u=c.execute('SELECT * FROM users WHERE email=?',(request.form['email'].strip().lower(),)).fetchone()
-  if not u or not check_password_hash(u['password'],request.form['password']):return page('로그인 정보가 올바르지 않습니다. <a href="{{retry}}">다시 로그인</a>',retry=auth_url('/login',request.form.get('next'))),401
-  session.clear();session['uid']=u['id'];
-  with db() as c:session['account_version']=accounts.version(c,u['id'])
-  session['v12_welcome']=True;return redirect('/')
- return page('<section class="v12-auth"><h1>로그인</h1>{% if request.args.get("retry") %}<p>보안 세션이 만료되었습니다. 정보를 다시 입력해 주세요.</p>{% endif %}<form method="post">'+F+'<input type="hidden" name="next" value="{{destination}}"><label>이메일<input name="email" type="email" autocomplete="username" required></label><label>비밀번호<input name="password" type="password" autocomplete="current-password" required></label><button>로그인</button></form><p class="auth-links"><a href="/forgot-password">비밀번호 찾기</a> · <a href="{{signup}}">회원가입</a></p></section>',destination=safe_return(request.args.get('next')),signup=auth_url('/register',request.args.get('next'),request.args.get('role')))
+  email=request.form.get('email','').strip().lower()[:254]
+  with db() as c:u=c.execute('SELECT * FROM users WHERE email=?',(email,)).fetchone()
+  if u and check_password_hash(u['password'],request.form.get('password','')):
+   session.clear();session['uid']=u['id']
+   with db() as c:session['account_version']=accounts.version(c,u['id'])
+   session['v12_welcome']=True;return redirect('/')
+  error='로그인 정보가 올바르지 않습니다.'
+ from v122_login import LOGIN
+ return page(LOGIN, destination=destination,signup=auth_url('/register',destination,request.values.get('role')),email=email,error=error,retry=bool(request.args.get('retry'))),401 if error else 200
 @app.route('/account',methods=['GET','POST'])
 def account():
  u=require()
