@@ -6,6 +6,7 @@ from flask import request,redirect,abort,send_file
 import v05_policy as policy
 import v05_store as s
 import payment_checkout as checkout
+import v111_ads
 
 # The HTML stays within the existing page wrapper and pastel style.
 F='<input type="hidden" name="csrf" value="{{ token }}">'
@@ -375,11 +376,18 @@ def install(app,db,page,require,user,admin_allowed):
         {% if not enabled %}<section>온라인 결제 준비 중입니다. 기존 신청 내역은 확인할 수 있습니다.</section>{% endif %}
         {% if not u.public %}<section>광고를 신청하려면 <a class="btn" href="/profile?next=/ads">공개 프로필 설정</a>이 필요합니다. 가격 및 잔여 자리는 먼저 확인할 수 있습니다.</section>{% endif %}
         <section><form method="get"><label>카테고리<select name="category">{% for c in cats %}<option {% if c==cat %}selected{% endif %}>{{c}}</option>{% endfor %}</select></label><label>광고 시작일<input type="date" name="starts" min="{{today}}" value="{{starts}}"></label><button>잔여 자리 확인</button></form></section>
-        <div class="grid">{% for o in offers %}<section class="v11-ad"><h2>{{o.days}}일 광고</h2><p>정상가 {{"{:,}".format(o.normal)}}원</p><h3>{{"{:,}".format(o.price)}}원</h3><p>잔여 {{o.available}}자리</p>
+        <div class="grid">{% for o in offers %}<section class="v11-ad"><h2>{{o.days}}일 광고</h2><p>정상가 {{"{:,}".format(o.normal)}}원</p><h3>{{"{:,}".format(o.price)}}원</h3><p>잔여 {{o.available}}자리</p><form method="get" action="/ads/preview"><input type="hidden" name="category" value="{{cat}}"><input type="hidden" name="starts" value="{{starts}}"><input type="hidden" name="days" value="{{o.days}}"><button class="light">광고 노출 미리보기</button></form>
         <form method="post">'''+F+'''<input type="hidden" name="action" value="checkout"><input type="hidden" name="role" value="{{u.role}}"><input type="hidden" name="plan" value="{{u.plan}}"><input type="hidden" name="category" value="{{cat}}"><input type="hidden" name="starts" value="{{starts}}"><input type="hidden" name="days" value="{{o.days}}"><button {% if not enabled or not u.public or not o.available or starts<today %}disabled{% endif %}>{{"광고 신청 및 결제" if enabled and u.public and o.available and starts>=today else "신청 불가"}}</button></form></section>{% endfor %}</div>
         <section><h2>내 광고 내역</h2>{% for a in rows %}<section><p>{{a.category}} · {{a.days}}일 · {{"{:,}".format(a.price)}}원 · {{a.starts}} ~ {{a.ends}} (종료일 제외) · {{"기간 종료" if a.ends<=today else labels.get(a.status,a.status)}} · 노출 {{a.impressions}} · 클릭 {{a.clicks}} · CTR {{"%.1f"|format(100*a.clicks/a.impressions if a.impressions else 0)}}%</p>
         {% if paid.get(a.id) %}<p>결제 {{"{:,}".format(paid[a.id].amount)}}원 · 환불 {{"{:,}".format(paid[a.id].refunded)}}원 · 결제번호 {{paid[a.id].merchant}}</p>{% endif %}
         {% if a.status=="pending" and not a.paid_at %}{% if enabled and u.public and a.starts>=today and u.plan==a.plan and u.role==a.role %}<form method="post" action="/billing/ad-checkout">'''+F+'''<input type="hidden" name="id" value="{{a.id}}"><button>광고 결제창 다시 열기</button></form>{% else %}<p>결제 준비 상태, 시작일 또는 회원 등급을 확인하세요.</p>{% endif %}<form method="post">'''+F+'''<input type="hidden" name="id" value="{{a.id}}"><button name="action" value="cancel">미결제 신청 취소</button></form><small>이미 결제했다면 취소 대신 문의를 이용하세요.</small>{% endif %}<p><a href="/support?topic=payment">결제·환불 문의</a></p></section>{% else %}광고 신청 내역이 없습니다.{% endfor %}</section>''',u=u,offers=offers,rows=rows,paid=paid,cat=cat,starts=starts,today=s.today(),enabled=enabled,slots=policy.AD_SLOTS[role],discount=policy.DISCOUNTS[u['plan']],labels={'pending':'미결제 / 확인 대기','active':'승인 / 기간 내 집행','stopped':'중지','rejected':'거절'})
+    @app.get('/ads/preview')
+    def v111_ad_preview():
+        u=require();category=request.args.get('category','');starts=request.args.get('starts','');days=request.args.get('days',type=int)
+        try:
+            with db() as c:info=v111_ads.preview(c,u,category,starts,days)
+        except ValueError as e:return render('<h1>광고 미리보기</h1><section>{{error}} <a href="/ads">광고센터로 돌아가기</a></section>',error=str(e)),400
+        return render('''<h1>광고 노출 미리보기</h1><p>실제 광고 위치와 회원별 요금을 미리 확인하세요. 미리보기는 신청·결제·노출 집계에 영향을 주지 않습니다.</p><section><h2>예상 노출 위치</h2>{% for location in info.locations %}<section style="background:#faf8fc"><small>{{location}}</small><h3>{{'홍보 리뷰어' if info.role=='reviewer' else '홍보 광고주'}} · 광고</h3><p><b>{{info.name}}</b></p><small>{{info.category}} · 미리보기</small></section>{% endfor %}<p>실제 광고는 해당 분야 선택 시 공개 프로필 이름으로 노출됩니다.</p></section><div class="grid"><section>집행 기간<h3>{{info.days}}일</h3><p>{{info.starts}} ~ {{info.last}} (마지막 노출일)</p></section><section>신청 가능 자리<h3>{{info.available}} / {{info.slots}}</h3><p>현재 조회 기준이며 결제 신청 때 다시 확인합니다.</p></section><section>최종 결제 금액<h3>{{'{:,}'.format(info.price)}}원</h3><p>{{info.plan}} 할인 {{'{:,}'.format(info.saving)}}원</p></section></div>{% if not info.public %}<section>공개 프로필 설정이 필요합니다. <a href="/profile?next=/ads">프로필 관리</a></section>{% endif %}<form method="get" action="/ads"><input type="hidden" name="category" value="{{info.category}}"><input type="hidden" name="starts" value="{{info.starts}}"><button>광고 상품 선택으로 돌아가기</button></form>''',info=info)
     @app.get('/ads/<int:aid>/visit')
     def v05_ad_visit(aid):
         with db() as c:
