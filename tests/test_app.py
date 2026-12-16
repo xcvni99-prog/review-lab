@@ -23,7 +23,7 @@ def token(client):
 
 def login(client,email='admin@example.test',role='reviewer'):
  client.get('/register')
- assert client.post('/register',data=dict(csrf=token(client),email=email,password='testpass123',name='테스트',role=role)).status_code==302
+ assert client.post('/register',data=dict(csrf=token(client),email=email,password='testpass123',name='테스트',role=role,business='테스트 업체',industry='뷰티',phone='01012345678')).status_code==302
  assert client.post('/login',data=dict(csrf=token(client),email=email,password='testpass123')).status_code==302
  client.get('/')
 

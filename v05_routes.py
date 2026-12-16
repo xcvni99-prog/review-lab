@@ -7,6 +7,7 @@ import v05_policy as policy
 import v05_store as s
 import payment_checkout as checkout
 import v111_ads
+import v12_accounts as accounts
 
 # The HTML stays within the existing page wrapper and pastel style.
 F='<input type="hidden" name="csrf" value="{{ token }}">'
@@ -74,7 +75,7 @@ def install(app,db,page,require,user,admin_allowed):
                 for ch,link,n in inputs:s.save_channel(c,u['id'],ch,link,n)
             return redirect('/ads' if checkout.safe_return(request.form.get('next'))=='/ads' else '/dashboard')
         with db() as c:p,links=profile_data(c,u['id'])
-        return render('<h1>프로필 관리</h1><section><form method="post">'+F+'''<input type="hidden" name="next" value="{{destination}}"><label>자기소개<textarea name="bio">{{p.bio if p else ''}}</textarea></label><label>활동 지역<input name="region" value="{{u.region}}"></label><label>일 방문자 (자기 신고)<input name="visitors" type="number" min="0" value="{{u.visitors}}"></label><h3>활동 분야</h3><div class="grid">'''+CAT+'''</div>{% if u.role=='reviewer' %}<h3>SNS 활동 채널</h3>{% for ch in channels %}{% set l=links.get(ch) %}<label>{{ch}}<input type="url" name="sns{{loop.index0}}" value="{{l.url if l else ''}}" placeholder="채널 URL"><input type="number" min="0" name="followers{{loop.index0}}" value="{{l.followers if l else 0}}" placeholder="팔로워 (자기 신고)"></label>{% endfor %}{% else %}<label>사업자·업체 정보<input name="business" value="{{p.business if p else ''}}"></label><label>업체 홈페이지<input type="url" name="website" value="{{p.website if p else ''}}"></label>{% endif %}<label><input type="checkbox" name="public" {% if u.public %}checked{% endif %}>공개 프로필 및 검색 노출 동의</label><button>저장</button></form></section>''',u=u,p=p,destination=checkout.safe_return(request.args.get('next')),selected=s.categories(p['categories']) if p else [u['category']],links={x['channel']:x for x in links})
+        return render('<h1>프로필 관리</h1><p><a href="/account">닉네임·휴대폰·업체 정보 관리</a></p><section><form method="post">'+F+'''<input type="hidden" name="next" value="{{destination}}"><label>자기소개<textarea name="bio">{{p.bio if p else ''}}</textarea></label><label>활동 지역<input name="region" value="{{u.region}}"></label><label>일 방문자 (자기 신고)<input name="visitors" type="number" min="0" value="{{u.visitors}}"></label><h3>활동 분야</h3><div class="grid">'''+CAT+'''</div>{% if u.role=='reviewer' %}<h3>SNS 활동 채널</h3>{% for ch in channels %}{% set l=links.get(ch) %}<label>{{ch}}<input type="url" name="sns{{loop.index0}}" value="{{l.url if l else ''}}" placeholder="채널 URL"><input type="number" min="0" name="followers{{loop.index0}}" value="{{l.followers if l else 0}}" placeholder="팔로워 (자기 신고)"></label>{% endfor %}{% else %}<label>사업자·업체 정보<input name="business" value="{{p.business if p else ''}}"></label><label>업체 홈페이지<input type="url" name="website" value="{{p.website if p else ''}}"></label>{% endif %}<label><input type="checkbox" name="public" {% if u.public %}checked{% endif %}>공개 프로필 및 검색 노출 동의</label><button>저장</button></form></section>''',u=u,p=p,destination=checkout.safe_return(request.args.get('next')),selected=s.categories(p['categories']) if p else [u['category']],links={x['channel']:x for x in links})
     app.view_functions['profile']=profile
     def plans():
         member=user();state=None
@@ -343,6 +344,10 @@ def install(app,db,page,require,user,admin_allowed):
         uid=u['id'];role=u['role'];cat=request.args.get('category',policy.CATEGORIES[0]);starts=request.args.get('starts') or s.today()
         if role not in policy.AD_PRICES or u['plan'] not in policy.PLANS:
             return render('<h1>광고센터</h1><section>회원 유형 또는 이용 등급 확인이 필요합니다. <a href="/support?topic=payment">1:1 문의</a></section>'),409
+        if request.method=='GET' or request.form.get('action')!='cancel':
+            try:
+                with db() as c:cat=accounts.ad_category(c,u,request.form.get('category',cat) if request.method=='POST' else cat)
+            except ValueError as e:return render('<h1>광고센터</h1><section>{{error}} <a href="/account">회원정보 등록</a></section>',error=str(e)),400
         if cat not in policy.CATEGORIES:abort(400)
         try:
             starts=date.fromisoformat(starts).isoformat();date.fromisoformat(starts)+timedelta(days=max(policy.AD_PRICES[role]))
@@ -352,7 +357,7 @@ def install(app,db,page,require,user,admin_allowed):
             if action=='checkout':
                 if not enabled:return render('<h1>광고센터</h1><section>온라인 결제 준비 중입니다. <a href="/ads">광고센터 돌아가기</a></section>'),503
                 try:
-                    with db() as c:location=checkout.ad_checkout(c,uid,request.form.get('role',''),request.form.get('plan',''),text('category',True),number('days'),day('starts',s.today()))
+                    with db() as c:location=checkout.ad_checkout(c,uid,request.form.get('role',''),request.form.get('plan',''),accounts.ad_category(c,s.lock_user(c,uid),cat),number('days'),day('starts',s.today()))
                     return redirect(location,303)
                 except ValueError as e:return render('<h1>광고 신청 확인</h1><section>{{error}} <p><a href="/ads">광고센터</a> · <a href="/profile?next=/ads">프로필 관리</a> · <a href="/support?topic=payment">결제 문의</a></p></section>',error=str(e)),400
             if action=='cancel':
@@ -364,7 +369,7 @@ def install(app,db,page,require,user,admin_allowed):
                     if not r or r['status']!='pending' or r['paid_at']:raise ValueError('결제된 광고는 환불 문의를 이용하세요')
                     c.execute("UPDATE v05_ads SET status='stopped' WHERE id=? AND uid=? AND status='pending'",(r['id'],uid))
                 result=perform(cancel)
-            else:result=perform(lambda c:s.request_ad(c,uid,text('category',True),number('days'),day('starts',s.today())))
+            else:result=perform(lambda c:s.request_ad(c,uid,accounts.ad_category(c,s.lock_user(c,uid),cat),number('days'),day('starts',s.today())))
             return result if isinstance(result,tuple) else redirect('/ads')
         with db() as c:
             offers=[{'days':d,'base':p,'price':policy.ad_price(role,d,u['plan']),'normal':policy.AD_DAILY[role]*d,'available':s.available(c,role,cat,starts,(date.fromisoformat(starts)+timedelta(days=d)).isoformat())} for d,p in policy.AD_PRICES[role].items()]
@@ -375,8 +380,8 @@ def install(app,db,page,require,user,admin_allowed):
         <p><a href="/billing">결제 내역</a> · <a href="https://www.groble.im/manage/purchase" target="_blank" rel="noopener noreferrer">그로블 주문조회</a> · <a href="/refund-policy">결제·환불 안내</a> · <a href="/support?topic=payment">1:1 결제 문의</a></p>
         {% if not enabled %}<section>온라인 결제 준비 중입니다. 기존 신청 내역은 확인할 수 있습니다.</section>{% endif %}
         {% if not u.public %}<section>광고를 신청하려면 <a class="btn" href="/profile?next=/ads">공개 프로필 설정</a>이 필요합니다. 가격 및 잔여 자리는 먼저 확인할 수 있습니다.</section>{% endif %}
-        <section><form method="get"><label>카테고리<select name="category">{% for c in cats %}<option {% if c==cat %}selected{% endif %}>{{c}}</option>{% endfor %}</select></label><label>광고 시작일<input type="date" name="starts" min="{{today}}" value="{{starts}}"></label><button>잔여 자리 확인</button></form></section>
-        <div class="grid">{% for o in offers %}<section class="v11-ad"><h2>{{o.days}}일 광고</h2><p>정상가 {{"{:,}".format(o.normal)}}원</p><h3>{{"{:,}".format(o.price)}}원</h3><p>잔여 {{o.available}}자리</p><form method="get" action="/ads/preview"><input type="hidden" name="category" value="{{cat}}"><input type="hidden" name="starts" value="{{starts}}"><input type="hidden" name="days" value="{{o.days}}"><button class="light">광고 노출 미리보기</button></form>
+        <section><form method="get">{% if u.role=="reviewer" %}<label>카테고리<select name="category">{% for c in cats %}<option {% if c==cat %}selected{% endif %}>{{c}}</option>{% endfor %}</select></label>{% else %}<p>등록 업종: {{cat}} · 자동 적용</p>{% endif %}<label>광고 시작일<input type="date" name="starts" min="{{today}}" value="{{starts}}"></label><button>잔여 자리 확인</button></form></section>
+        <div class="v12-phone"><small>✦ 체험단 설계소</small><div class="phone-ad"><small>광고 · 추천</small><h3>{{u.name}}</h3><p>{{cat}} · {{u.plan}}</p></div></div><div class="grid">{% for o in offers %}<section class="v11-ad"><h2>{{o.days}}일 광고</h2><p>정상가 {{"{:,}".format(o.normal)}}원</p><h3>{{"{:,}".format(o.price)}}원</h3><p>잔여 {{o.available}}자리</p><form method="get" action="/ads/preview"><input type="hidden" name="category" value="{{cat}}"><input type="hidden" name="starts" value="{{starts}}"><input type="hidden" name="days" value="{{o.days}}"><button class="light">광고 노출 미리보기</button></form>
         <form method="post">'''+F+'''<input type="hidden" name="action" value="checkout"><input type="hidden" name="role" value="{{u.role}}"><input type="hidden" name="plan" value="{{u.plan}}"><input type="hidden" name="category" value="{{cat}}"><input type="hidden" name="starts" value="{{starts}}"><input type="hidden" name="days" value="{{o.days}}"><button {% if not enabled or not u.public or not o.available or starts<today %}disabled{% endif %}>{{"광고 신청 및 결제" if enabled and u.public and o.available and starts>=today else "신청 불가"}}</button></form></section>{% endfor %}</div>
         <section><h2>내 광고 내역</h2>{% for a in rows %}<section><p>{{a.category}} · {{a.days}}일 · {{"{:,}".format(a.price)}}원 · {{a.starts}} ~ {{a.ends}} (종료일 제외) · {{"기간 종료" if a.ends<=today else labels.get(a.status,a.status)}} · 노출 {{a.impressions}} · 클릭 {{a.clicks}} · CTR {{"%.1f"|format(100*a.clicks/a.impressions if a.impressions else 0)}}%</p>
         {% if paid.get(a.id) %}<p>결제 {{"{:,}".format(paid[a.id].amount)}}원 · 환불 {{"{:,}".format(paid[a.id].refunded)}}원 · 결제번호 {{paid[a.id].merchant}}</p>{% endif %}
@@ -385,9 +390,9 @@ def install(app,db,page,require,user,admin_allowed):
     def v111_ad_preview():
         u=require();category=request.args.get('category','');starts=request.args.get('starts','');days=request.args.get('days',type=int)
         try:
-            with db() as c:info=v111_ads.preview(c,u,category,starts,days)
+            with db() as c:info=v111_ads.preview(c,u,accounts.ad_category(c,u,category),starts,days)
         except ValueError as e:return render('<h1>광고 미리보기</h1><section>{{error}} <a href="/ads">광고센터로 돌아가기</a></section>',error=str(e)),400
-        return render('''<h1>광고 노출 미리보기</h1><p>실제 광고 위치와 회원별 요금을 미리 확인하세요. 미리보기는 신청·결제·노출 집계에 영향을 주지 않습니다.</p><section><h2>예상 노출 위치</h2>{% for location in info.locations %}<section style="background:#faf8fc"><small>{{location}}</small><h3>{{'홍보 리뷰어' if info.role=='reviewer' else '홍보 광고주'}} · 광고</h3><p><b>{{info.name}}</b></p><small>{{info.category}} · 미리보기</small></section>{% endfor %}<p>실제 광고는 해당 분야 선택 시 공개 프로필 이름으로 노출됩니다.</p></section><div class="grid"><section>집행 기간<h3>{{info.days}}일</h3><p>{{info.starts}} ~ {{info.last}} (마지막 노출일)</p></section><section>신청 가능 자리<h3>{{info.available}} / {{info.slots}}</h3><p>현재 조회 기준이며 결제 신청 때 다시 확인합니다.</p></section><section>최종 결제 금액<h3>{{'{:,}'.format(info.price)}}원</h3><p>{{info.plan}} 할인 {{'{:,}'.format(info.saving)}}원</p></section></div>{% if not info.public %}<section>공개 프로필 설정이 필요합니다. <a href="/profile?next=/ads">프로필 관리</a></section>{% endif %}<form method="get" action="/ads"><input type="hidden" name="category" value="{{info.category}}"><input type="hidden" name="starts" value="{{info.starts}}"><button>광고 상품 선택으로 돌아가기</button></form>''',info=info)
+        return render('''<h1>광고 노출 미리보기</h1><p>실제 광고 위치와 회원별 요금을 미리 확인하세요. 미리보기는 신청·결제·노출 집계에 영향을 주지 않습니다.</p><section><h2>예상 노출 위치</h2><div class="v12-phone"><small>✦ 체험단 설계소</small>{% for location in info.locations %}<div class="phone-ad"><small>{{location}}</small><h3>{{'홍보 리뷰어' if info.role=='reviewer' else '홍보 광고주'}} · 광고</h3><p><b>{{info.name}}</b></p><small>{{info.category}} · 미리보기</small></div>{% endfor %}</div><p>실제 광고는 해당 분야 선택 시 공개 프로필 이름으로 노출됩니다.</p></section><div class="grid"><section>집행 기간<h3>{{info.days}}일</h3><p>{{info.starts}} ~ {{info.last}} (마지막 노출일)</p></section><section>신청 가능 자리<h3>{{info.available}} / {{info.slots}}</h3><p>현재 조회 기준이며 결제 신청 때 다시 확인합니다.</p></section><section>최종 결제 금액<h3>{{'{:,}'.format(info.price)}}원</h3><p>{{info.plan}} 할인 {{'{:,}'.format(info.saving)}}원</p></section></div>{% if not info.public %}<section>공개 프로필 설정이 필요합니다. <a href="/profile?next=/ads">프로필 관리</a></section>{% endif %}<form method="get" action="/ads"><input type="hidden" name="category" value="{{info.category}}"><input type="hidden" name="starts" value="{{info.starts}}"><button>광고 상품 선택으로 돌아가기</button></form>''',info=info)
     @app.get('/ads/<int:aid>/visit')
     def v05_ad_visit(aid):
         with db() as c:

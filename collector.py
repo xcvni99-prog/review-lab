@@ -158,7 +158,7 @@ def metadata(title,label,text,p,link):
   if m:fee=round(float(m[1])*10000)
  region='';m=re.search(r'\[([^]]+)\]',title)
  if m and re.match(r'서울|경기|인천|부산|대구|대전|광주|울산|세종|강원|충[남북]|전[남북]|경[남북]|제주|창원|청주|춘천|화성|익산',m[1]):region=m[1]
- channels=[x for x,pattern in [('블로그','블로그'),('인스타그램','인스타|릴스'),('클립','클립'),('유튜브','유튜브')] if re.search(pattern,label[:100]+' '+title)]
+ channels=[x for x,pattern in [('블로그','블로그'),('인스타그램','인스타|릴스'),('릴스','릴스'),('클립','클립'),('유튜브','유튜브')] if re.search(pattern,label[:100]+' '+title)]
  kind=next((x for x,pattern in [('방문형','방문형'),('배송형','배송형|배송체험'),('기자단','기자단'),('구매평','구매평')] if re.search(pattern,label[:100]+' '+title)), '')
  image=up.urljoin(link,p.meta.get('og:image','')) if p.meta.get('og:image') else ''
  if not image.startswith('https://'):image=''

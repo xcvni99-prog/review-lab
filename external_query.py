@@ -7,8 +7,14 @@ def build_query(today,q,source,region,channel,kind,tab,mode,status,uid,advanced=
  def literal_like(value):return '%'+value.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
  for word in q.split()[:8]:
   sql+=" AND (title LIKE ? ESCAPE '!' OR benefit LIKE ? ESCAPE '!' OR region LIKE ? ESCAPE '!')";args.extend([literal_like(word)]*3)
- for field,value in [('region',region),('channel',channel)]:
+ for field,value in [('region',region)]:
   if value:sql+=" AND "+field+" LIKE ? ESCAPE '!'";args.append(literal_like(value))
+ if channel:
+  for ch in (('블로그','클립') if channel=='블로그+클립' else (channel,)):
+   sql+=" AND channel LIKE ? ESCAPE '!'";args.append(literal_like(ch))
+ district=(advanced or {}).get('district','')
+ if district:
+  sql+=" AND (region LIKE ? ESCAPE '!' OR region LIKE ? ESCAPE '!')";args.extend([literal_like(district),literal_like(district[:-1])])
  for field,value in [('source',source),('kind',kind)]:
   if value:sql+=' AND '+field+'=?';args.append(value)
  if tab=='closing':sql+=' AND deadline<=?';args.append((today+dt.timedelta(days=3)).isoformat())

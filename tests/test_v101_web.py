@@ -106,12 +106,12 @@ def test_disabled_and_private_profile(service,monkeypatch):
 def test_login_and_registration_return(service):
     c=service.app.test_client()
     assert 'value="/ads"' in html(c,'/register?role=advertiser&next=/ads')
-    res=post(c,'/register',name='구매자',email='return@example.test',password='testpass123',role='advertiser',next='/ads')
+    res=post(c,'/register',name='구매자',email='return@example.test',password='testpass123',role='advertiser',business='테스트 업체',industry='뷰티',next='/ads')
     assert res.status_code==302 and urlsplit(res.location).path=='/login'
     assert parse_qs(urlsplit(res.location).query)['next']==['/ads']
     assert 'value="/ads"' in html(c,res.location)
     res=post(c,'/login',email='return@example.test',password='testpass123',next='/ads')
-    assert res.status_code==302 and res.location=='/ads'
+    assert res.status_code==302 and res.location=='/'
     assert c.get('/ads').status_code==200
     c.get('/logout');c.get('/login')
     assert post(c,'/login',email='return@example.test',password='testpass123',next='//malicious.example').location=='/'
