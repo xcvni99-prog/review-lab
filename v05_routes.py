@@ -8,6 +8,7 @@ import v05_store as s
 import payment_checkout as checkout
 import v111_ads
 import v12_accounts as accounts
+import v121_members as members121
 
 # The HTML stays within the existing page wrapper and pastel style.
 F='<input type="hidden" name="csrf" value="{{ token }}">'
@@ -418,11 +419,15 @@ def install(app,db,page,require,user,admin_allowed):
             plan=text('plan',True)
             if plan not in policy.PLANS:abort(400)
             with db() as c:
-                uid=number('uid');s.lock_user(c,uid)
-                c.execute('INSERT INTO rl_manual_plans VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET plan=excluded.plan',(uid,plan))
-                active=s.one(c,'SELECT plan FROM v07_subscriptions WHERE uid=?',(uid,)) # Expiry hook already removes expired access, except verified grace.
-                effective=max((plan,active['plan'] if active else 'FREE'),key=policy.tier)
-                c.execute('UPDATE users SET plan=? WHERE id=?',(effective,uid))
-            return redirect('/admin/members')
-        with db() as c:rows=c.execute('SELECT id,email,name,role,plan FROM users ORDER BY id DESC').fetchall()
-        return render('<h1>관리자 회원 요금제 관리</h1>{% for u in rows %}<section><b>{{u.name}} · {{u.email}} · {{u.role}}</b><form method="post">'+F+'<input type="hidden" name="uid" value="{{u.id}}"><select name="plan">{% for p in plans %}<option {% if p==u.plan %}selected{% endif %}>{{p}}</option>{% endfor %}</select><button>권한 변경</button></form></section>{% endfor %}',rows=rows,plans=policy.PLANS)
+                uid=number('uid')
+                target=s.one(c,'SELECT * FROM users WHERE id=?',(uid,))
+                if not target:abort(404)
+                if members121.owner(target,admin_allowed) and plan!='PREMIUM':abort(400)
+                members121.set_grant(c,uid,plan)
+            return redirect('/admin/members?updated=1')
+        q=request.args.get('q','').strip()[:100].lower()
+        with db() as c:
+            rows=[dict(r) for r in c.execute("SELECT u.id,u.email,u.name,u.role,u.plan,m.plan AS manual_plan,p.plan AS paid_plan,p.expires FROM users u LEFT JOIN rl_manual_plans m ON m.uid=u.id LEFT JOIN v07_subscriptions p ON p.uid=u.id ORDER BY u.id DESC").fetchall()]
+        for r in rows:r['owner']=members121.owner(r,admin_allowed)
+        rows=[r for r in rows if not q or q in (r['name']+' '+r['email']).lower()]
+        return render('''<h1>관리자 회원 요금제 관리</h1><section><p>관리자 부여 등급은 무료 권한입니다. 실제 결제 및 구독 기록은 변경하지 않습니다. 유효한 유료 구독보다 낮은 등급을 부여해도 구독 종료 전에는 기존 혜택을 유지합니다.</p><form method="get"><input name="q" value="{{q}}" placeholder="이름 또는 이메일 검색"><button>검색</button><a href="/admin/members">초기화</a></form>{% if request.args.get('updated')=='1' %}<p role="status">회원 권한 변경 완료</p>{% endif %}<p>검색 결과 {{rows|length}}명</p></section>{% for u in rows %}<section><h3>{{u.name}} {% if u.owner %}<span class="admin-mark">ADMIN</span>{% endif %}</h3><p>{{u.email}} · {{'리뷰어' if u.role=='reviewer' else '광고주'}}</p><div class="grid"><div>현재 이용 등급 <b>{{u.plan}}</b></div><div>관리자 부여 <b>{{u.manual_plan or '없음'}}</b></div><div>유료 구독 <b>{{u.paid_plan or '없음'}}</b> {{u.expires or ''}}</div></div>{% if u.owner %}<p>운영자 PREMIUM 권한 유지</p>{% else %}<form method="post">'''+F+'''<input type="hidden" name="uid" value="{{u.id}}"><label>부여할 등급<select name="plan">{% for p in plans %}<option {% if p==(u.manual_plan or 'FREE') %}selected{% endif %}>{{p}}</option>{% endfor %}</select></label><button>권한 변경</button></form>{% endif %}</section>{% else %}<section>검색 결과가 없습니다.</section>{% endfor %}''',rows=rows,plans=policy.PLANS,q=q)
