@@ -17,8 +17,8 @@ def install(app,db,page,require,admin_allowed):
     def v130_notifications():
         u=require()
         with db() as c:
-            if request.method=='POST':s.mark(c,u['id'],request.form.get('key',''));return redirect('/notifications')
-            rows=s.notifications(c,u['id'])
+            if request.method=='POST':s.mark(c,u['id'],request.form.get('key',''),external=True);return redirect('/notifications')
+            rows=s.notifications(c,u['id'],external=True)
         return page('''<h1>알림센터</h1><form method="post">'''+F+'''<button name="key" value="all">모두 읽음</button></form>{% for r in rows %}<section class="v130-notification {{'' if r.read else 'unread'}}"><div><small>{{r.kind}} · {{'읽음' if r.read else '새 알림'}}</small><h3><a href="{{r.link}}">{{r.title}}</a></h3></div>{% if not r.read %}<form method="post">'''+F+'''<button name="key" value="{{r.key}}">읽음 처리</button></form>{% endif %}</section>{% else %}<section>새로운 알림이 없습니다.</section>{% endfor %}''',rows=rows)
     @app.route('/admin/content',methods=['GET','POST'])
     def v130_admin_content():

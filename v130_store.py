@@ -36,7 +36,7 @@ def remove(c,ident,kind):
 def content(c,kind,admin=False):
     return c.execute('SELECT * FROM v130_content WHERE kind=?'+('' if admin else ' AND enabled=1')+' ORDER BY pinned DESC,updated DESC,id DESC',(kind,)).fetchall()
 
-def notifications(c,uid):
+def notifications(c,uid,external=False):
     result=[]
     def add(key,title,link,kind):result.append(dict(key=key,title=title,link=link,kind=kind))
     for r in c.execute('SELECT id,title FROM v130_content WHERE kind=? AND enabled=1 ORDER BY pinned DESC,updated DESC LIMIT 50',('notice',)).fetchall():add('notice:'+r['id'],r['title'],'/notices','공지사항')
@@ -52,12 +52,15 @@ def notifications(c,uid):
     for r in c.execute('SELECT id,status FROM v05_ads WHERE uid=? ORDER BY id DESC LIMIT 50',(uid,)).fetchall():add(f"ad:{r['id']}:{r['status']}",'홍보 광고 · '+{'pending':'신청 대기','active':'집행 승인','stopped':'중단','rejected':'반려'}.get(r['status'],r['status']),'/ads','광고')
     for r in c.execute('SELECT id,status FROM v07_orders WHERE uid=? ORDER BY created DESC LIMIT 50',(uid,)).fetchall():add(f"order:{r['id']}:{r['status']}",'구독 주문 · '+{'pending':'결제 대기','paid':'결제 완료','cancelled':'취소'}.get(r['status'],r['status']),'/billing','결제')
     for r in c.execute("SELECT id FROM v10_support WHERE uid=? AND status='closed' ORDER BY answered DESC LIMIT 50",(uid,)).fetchall():add('support:'+r['id'],'1:1 문의에 답변이 등록되었습니다.','/support','문의')
+    if external:
+        from v131_store import deadlines
+        result.extend(deadlines(c,uid))
     seen={r['notice_key'] for r in c.execute('SELECT notice_key FROM v130_reads WHERE uid=?',(uid,)).fetchall()}
     for r in result:r['read']=r['key'] in seen
     return sorted(result,key=lambda r:r['read'])
 
-def mark(c,uid,key):
-    keys=[r['key'] for r in notifications(c,uid) if not r['read'] and (key=='all' or r['key']==key)]
+def mark(c,uid,key,external=False):
+    keys=[r['key'] for r in notifications(c,uid,external=external) if not r['read'] and (key=='all' or r['key']==key)]
     for k in keys:c.execute('INSERT INTO v130_reads VALUES(?,?) ON CONFLICT(uid,notice_key) DO NOTHING',(uid,k))
     return len(keys)
 
