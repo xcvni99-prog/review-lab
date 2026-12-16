@@ -9,6 +9,8 @@ def migrate(c):
     c.execute("CREATE TABLE IF NOT EXISTS v130_content(id TEXT PRIMARY KEY,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,link TEXT NOT NULL,tone TEXT NOT NULL,enabled INTEGER NOT NULL,pinned INTEGER NOT NULL,updated TEXT NOT NULL)")
     c.execute("CREATE TABLE IF NOT EXISTS v130_creative(uid BIGINT PRIMARY KEY,image TEXT NOT NULL,description TEXT NOT NULL)")
     c.execute('CREATE TABLE IF NOT EXISTS v130_reads(uid BIGINT NOT NULL,notice_key TEXT NOT NULL,PRIMARY KEY(uid,notice_key))')
+    from v140_store import migrate as community_migrate
+    community_migrate(c)
 
 def safe_link(value):
     value=value.strip()
@@ -55,6 +57,8 @@ def notifications(c,uid,external=False):
     if external:
         from v131_store import deadlines
         result.extend(deadlines(c,uid))
+        from v140_store import notifications as community_notifications
+        result.extend(community_notifications(c,uid))
     seen={r['notice_key'] for r in c.execute('SELECT notice_key FROM v130_reads WHERE uid=?',(uid,)).fetchall()}
     for r in result:r['read']=r['key'] in seen
     return sorted(result,key=lambda r:r['read'])
