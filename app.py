@@ -354,4 +354,6 @@ from v07_routes import install as install_v07
 install_v07(app,db,page,require,user,admin_allowed)
 from v10_routes import install as install_v10
 install_v10(app,db,page,require,admin_allowed,user)
+from v112_routes import install as install_v112
+install_v112(app,db,page,require,admin_allowed)
 if __name__=='__main__':app.run(host='0.0.0.0',port=int(os.environ.get('PORT',5000)))
