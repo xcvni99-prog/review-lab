@@ -27,7 +27,7 @@ jobs:
       - name: Compile and lint
         run: |
           set -o pipefail
-          (python -m compileall -q app.py collector.py v05_*.py tests && ruff check --select F821,F822,F823,E9 app.py collector.py v05_*.py tests) 2>&1 | tee static-results.log
+          (python -m compileall -q app.py collector.py v05_*.py v06_*.py tests && ruff check --select F821,F822,F823,E9 app.py collector.py v05_*.py v06_*.py tests) 2>&1 | tee static-results.log
       - name: SQLite regression tests
         if: ${{ !cancelled() }}
         run: |
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: v05-validation-results
+          name: v06-validation-results
           path: |
             static-results.log
             sqlite-results.log
