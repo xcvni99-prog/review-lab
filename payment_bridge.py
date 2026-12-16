@@ -30,9 +30,14 @@ def verify(headers,raw,secret):
 def ad_link(c,uid,aid):
     u=s.lock_user(c,uid)
     a=s.one(c,'SELECT * FROM v05_ads WHERE id=? AND uid=?',(aid,uid))
+    if not a:raise ValueError('결제 가능한 광고 신청이 아닙니다')
+    s.ad_lock(c,a['role'],a['category'])
+    a=s.one(c,'SELECT * FROM v05_ads WHERE id=? AND uid=?',(aid,uid))
     if not a or a['status']!='pending' or a['starts']<s.today() or a['paid_at']:raise ValueError('결제 가능한 광고 신청이 아닙니다')
     if not u['public'] or u['role']!=a['role'] or u['plan']!=a['plan']:raise ValueError('프로필 또는 등급 변경: 다시 신청하세요')
-    code=ADS[a['role'],a['plan'],a['days']]
+    if not s.available(c,a['role'],a['category'],a['starts'],a['ends'],a['id']):raise ValueError('광고 정원이 마감되었습니다')
+    code=ADS.get((a['role'],a['plan'],a['days']))
+    if not code:raise ValueError('광고 상품 정보 오류')
     if PRODUCTS[code][3]!=a['price']:raise ValueError('광고 가격 불일치')
     r=s.one(c,'SELECT ref FROM rl_ad_refs WHERE aid=?',(aid,))
     ref=r['ref'] if r else 'rl_ad_'+secrets.token_urlsafe(32)

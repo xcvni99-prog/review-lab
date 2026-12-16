@@ -1,6 +1,7 @@
 import os, sqlite3, secrets, hmac, json
 from contextlib import contextmanager
 from flask import Flask, request, session, redirect, render_template_string, abort
+from payment_checkout import safe_return, auth_url
 from werkzeug.security import generate_password_hash, check_password_hash
 app=Flask(__name__); app.secret_key=os.environ.get('SECRET_KEY') or secrets.token_hex(32)
 DB=os.environ.get('DB_PATH','review.db')
@@ -104,7 +105,10 @@ def csrf():
   if not supplied or not hmac.compare_digest(supplied.encode('utf-8'),expected.encode('utf-8')):
    if request.endpoint in ('register','login'):
     target='/register' if request.endpoint=='register' else '/login'
-    return redirect(target+'?retry=1',code=303)
+    from urllib.parse import urlencode
+    params={'retry':'1','next':safe_return(request.form.get('next'))}
+    if request.form.get('role') in ('reviewer','advertiser'):params['role']=request.form['role']
+    return redirect(target+'?'+urlencode(params),code=303)
    abort(403)
 @app.context_processor
 def ctx():return dict(token=session.get('csrf'))
@@ -121,15 +125,15 @@ def register():
      from v05_store import save_profile
      save_profile(c,uid,'',f.getlist('categories'))
   except INTEGRITY_ERRORS:return page('이미 등록된 이메일입니다.'),409
-  return redirect('/login')
- return page('<section><h1>회원가입</h1>{% if request.args.get("retry") %}<p>보안 세션이 만료되었습니다. 정보를 다시 입력해 주세요.</p>{% endif %}<form method="post">'+F+'<label>이름<input name="name" required></label><label>이메일<input type="email" name="email" required></label><label>비밀번호<input type="password" name="password" minlength="8" required></label><select name="role"><option value="reviewer">리뷰어</option><option value="advertiser" {% if request.args.get("role")=="advertiser" %}selected{% endif %}>광고주</option></select><h3>리뷰어 SNS 주제 (복수 선택)</h3><div class="grid">{% for cat in cats %}<label><input type="checkbox" name="categories" value="{{cat}}">{{cat}}</label>{% endfor %}</div><button>가입</button></form></section>',cats=__import__('v05_policy').CATEGORIES)
+  return redirect(auth_url('/login',f.get('next')))
+ return page('<section><h1>회원가입</h1>{% if request.args.get("retry") %}<p>보안 세션이 만료되었습니다. 정보를 다시 입력해 주세요.</p>{% endif %}<form method="post">'+F+'<input type="hidden" name="next" value="{{destination}}"><label>이름<input name="name" required></label><label>이메일<input type="email" name="email" required></label><label>비밀번호<input type="password" name="password" minlength="8" required></label><select name="role"><option value="reviewer">리뷰어</option><option value="advertiser" {% if request.args.get("role")=="advertiser" %}selected{% endif %}>광고주</option></select><h3>리뷰어 SNS 주제 (복수 선택)</h3><div class="grid">{% for cat in cats %}<label><input type="checkbox" name="categories" value="{{cat}}">{{cat}}</label>{% endfor %}</div><button>가입</button></form></section>',cats=__import__('v05_policy').CATEGORIES,destination=safe_return(request.args.get('next')))
 @app.route('/login',methods=['GET','POST'])
 def login():
  if request.method=='POST':
   with db() as c:u=c.execute('SELECT * FROM users WHERE email=?',(request.form['email'].strip().lower(),)).fetchone()
-  if not u or not check_password_hash(u['password'],request.form['password']):return page('로그인 정보가 올바르지 않습니다.'),401
-  session.clear();session['uid']=u['id'];return redirect('/')
- return page('<section><h1>로그인</h1>{% if request.args.get("retry") %}<p>보안 세션이 만료되었습니다. 정보를 다시 입력해 주세요.</p>{% endif %}<form method="post">'+F+'<input name="email" type="email" required><input name="password" type="password" required><button>로그인</button></form><a href="/register">회원가입</a></section>')
+  if not u or not check_password_hash(u['password'],request.form['password']):return page('로그인 정보가 올바르지 않습니다. <a href="{{retry}}">다시 로그인</a>',retry=auth_url('/login',request.form.get('next'))),401
+  session.clear();session['uid']=u['id'];return redirect(safe_return(request.form.get('next')))
+ return page('<section><h1>로그인</h1>{% if request.args.get("retry") %}<p>보안 세션이 만료되었습니다. 정보를 다시 입력해 주세요.</p>{% endif %}<form method="post">'+F+'<input type="hidden" name="next" value="{{destination}}"><input name="email" type="email" required><input name="password" type="password" required><button>로그인</button></form><a href="{{signup}}">회원가입</a></section>',destination=safe_return(request.args.get('next')),signup=auth_url('/register',request.args.get('next'),request.args.get('role')))
 @app.route('/logout')
 def logout():session.clear();return redirect('/')
 @app.route('/plans')
@@ -313,5 +317,5 @@ install_v06(app,db,page,require,user)
 from v07_routes import install as install_v07
 install_v07(app,db,page,require,user,admin_allowed)
 from v10_routes import install as install_v10
-install_v10(app,db,page,require,admin_allowed)
+install_v10(app,db,page,require,admin_allowed,user)
 if __name__=='__main__':app.run(host='0.0.0.0',port=int(os.environ.get('PORT',5000)))
