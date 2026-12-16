@@ -2,6 +2,7 @@
 from datetime import date,timedelta
 from urllib.parse import urlsplit
 import json
+import v130_store as content130
 from flask import request,redirect,abort,send_file
 import v05_policy as policy
 import v05_store as s
@@ -136,6 +137,7 @@ def install(app,db,page,require,user,admin_allowed):
             fav=c.execute('SELECT reviewer,created FROM v05_favorite_reviewers WHERE uid=?',(u['id'] if u else 0,)).fetchall();fav={x['reviewer']:x['created'] for x in fav}
             ads=s.visible_ads(c,'reviewer',cat) if not saved and cat in policy.CATEGORIES else []
             for ad in ads:c.execute('UPDATE v05_ads SET impressions=impressions+1 WHERE id=?',(ad['id'],))
+            ads=content130.enrich_ads(c,ads)
         out=[]
         for r in rows:
             r=dict(r);r['topics']=s.categories(r.get('categories')) or [r['category']]
@@ -143,7 +145,7 @@ def install(app,db,page,require,user,admin_allowed):
         if sort=='name':out.sort(key=lambda r:r['name'])
         elif sort=='category':out.sort(key=lambda r:(r['topics'][0] if r['topics'] else '',r['name']))
         elif saved:out.sort(key=lambda r:fav[r['id']],reverse=True)
-        return render('<h1>{{"관심 리뷰어" if saved else "리뷰어 찾기"}}</h1><form><input name="q" value="{{q}}" placeholder="이름·분야·지역"><select name="category"><option value="">전체 분야</option>{% for c in cats %}<option {% if c==cat %}selected{% endif %}>{{c}}</option>{% endfor %}</select><select name="sort">{% for k,v in [("recent","최근순"),("name","이름순"),("category","카테고리순")] %}<option value="{{k}}" {% if sort==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select>{% if saved %}<input type="hidden" name="saved" value="1">{% endif %}<button>검색</button></form>{% if u and u.role=="advertiser" %}<a href="/reviewers?saved=1">관심 리뷰어</a> · <a href="/reviewers">전체</a>{% endif %}{% if ads %}<section><h2>홍보 리뷰어 · 광고</h2>{% for a in ads %}<p><a href="/ads/{{a.id}}/visit">{{a.name}}</a></p>{% endfor %}</section>{% endif %}<div class="grid">{% for r in rows %}<section><h3><a href="/reviewer/{{r.id}}">{{r.name}}</a> · {{r.plan}}</h3><p>{{r.topics|join(" · ")}} · {{r.region}}</p>{% if u and u.role=="advertiser" %}<form method="post" action="/reviewers/favorite">'+F+'<input type="hidden" name="reviewer" value="{{r.id}}"><input type="hidden" name="saved" value="{{1 if saved else 0}}"><button name="remove" value="{{1 if r.id in fav else 0}}">{{"저장 해제" if r.id in fav else "관심 등록"}}</button></form>{% endif %}</section>{% else %}<p>해당 조건의 리뷰어가 없습니다.</p>{% endfor %}</div>',rows=out,u=u,saved=saved,cat=cat,q=q,sort=sort,fav=fav,ads=ads)
+        return render('<h1>{{"관심 리뷰어" if saved else "리뷰어 찾기"}}</h1><form><input name="q" value="{{q}}" placeholder="이름·분야·지역"><select name="category"><option value="">전체 분야</option>{% for c in cats %}<option {% if c==cat %}selected{% endif %}>{{c}}</option>{% endfor %}</select><select name="sort">{% for k,v in [("recent","최근순"),("name","이름순"),("category","카테고리순")] %}<option value="{{k}}" {% if sort==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select>{% if saved %}<input type="hidden" name="saved" value="1">{% endif %}<button>검색</button></form>{% if u and u.role=="advertiser" %}<a href="/reviewers?saved=1">관심 리뷰어</a> · <a href="/reviewers">전체</a>{% endif %}{% if ads %}<section><h2>홍보 리뷰어 · 광고</h2><div class="v130-ad-grid">{% for a in ads %}<article class="v130-ad-card">{% if a.image %}<img src="{{a.image}}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}<div class="v130-ad-art" aria-hidden="true">✦</div>{% endif %}<div class="v130-ad-copy"><small>AD · 유료 홍보</small><h3>{{a.business or a.name}}</h3><p>{{a.category}}</p>{% if a.bio %}<p>{{a.bio}}</p>{% endif %}<a class="btn" href="/ads/{{a.id}}/visit">프로필 보기</a></div></article>{% endfor %}</div></section>{% endif %}<div class="grid">{% for r in rows %}<section><h3><a href="/reviewer/{{r.id}}">{{r.name}}</a> · {{r.plan}}</h3><p>{{r.topics|join(" · ")}} · {{r.region}}</p>{% if u and u.role=="advertiser" %}<form method="post" action="/reviewers/favorite">'+F+'<input type="hidden" name="reviewer" value="{{r.id}}"><input type="hidden" name="saved" value="{{1 if saved else 0}}"><button name="remove" value="{{1 if r.id in fav else 0}}">{{"저장 해제" if r.id in fav else "관심 등록"}}</button></form>{% endif %}</section>{% else %}<p>해당 조건의 리뷰어가 없습니다.</p>{% endfor %}</div>',rows=out,u=u,saved=saved,cat=cat,q=q,sort=sort,fav=fav,ads=ads)
     def advertiser():
         if request.path=='/reviewers':return reviewers()
         u=user();cat=request.args.get('category','')
@@ -151,8 +153,9 @@ def install(app,db,page,require,user,admin_allowed):
             rows=c.execute("SELECT u.id,u.name,u.plan,u.category,p.categories,p.business FROM users u LEFT JOIN v05_profiles p ON p.uid=u.id WHERE u.role='advertiser' AND u.public=1 ORDER BY u.id DESC").fetchall()
             ads=s.visible_ads(c,'advertiser',cat) if cat in policy.CATEGORIES else []
             for a in ads:c.execute('UPDATE v05_ads SET impressions=impressions+1 WHERE id=?',(a['id'],))
+            ads=content130.enrich_ads(c,ads)
         rows=[r for r in rows if not cat or cat in (s.categories(r['categories']) or [r['category']])]
-        return render('''<h1>광고주 센터</h1>{% if u and u.role=='advertiser' %}<a class="btn" href="/dashboard">내 공고 관리</a> <a class="btn" href="/campaign/new">공고 등록</a>{% endif %}<form><select name="category"><option value="">광고 분야 선택</option>{% for c in cats %}<option {% if c==cat %}selected{% endif %}>{{c}}</option>{% endfor %}</select><button>보기</button></form>{% if ads %}<section><h2>홍보 광고주 · 광고</h2>{% for a in ads %}<a href="/ads/{{a.id}}/visit">{{a.name}}</a>{% endfor %}</section>{% endif %}<section><h2>공개 광고주</h2>{% for r in rows %}<p><a href="/advertiser/{{r.id}}">{{r.name}}</a> · {{r.business or ''}} · {{r.plan}}</p>{% else %}공개 광고주가 없습니다.{% endfor %}</section>''',u=u,cat=cat,rows=rows,ads=ads)
+        return render('''<h1>광고주 센터</h1>{% if u and u.role=='advertiser' %}<a class="btn" href="/dashboard">내 공고 관리</a> <a class="btn" href="/campaign/new">공고 등록</a>{% endif %}<form><select name="category"><option value="">광고 분야 선택</option>{% for c in cats %}<option {% if c==cat %}selected{% endif %}>{{c}}</option>{% endfor %}</select><button>보기</button></form>{% if ads %}<section><h2>홍보 광고주 · 광고</h2><div class="v130-ad-grid">{% for a in ads %}<article class="v130-ad-card">{% if a.image %}<img src="{{a.image}}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}<div class="v130-ad-art" aria-hidden="true">✦</div>{% endif %}<div class="v130-ad-copy"><small>AD · 유료 홍보</small><h3>{{a.business or a.name}}</h3><p>{{a.category}}</p>{% if a.bio %}<p>{{a.bio}}</p>{% endif %}<a class="btn" href="/ads/{{a.id}}/visit">프로필 보기</a></div></article>{% endfor %}</div></section>{% endif %}<section><h2>공개 광고주</h2>{% for r in rows %}<p><a href="/advertiser/{{r.id}}">{{r.name}}</a> · {{r.business or ''}} · {{r.plan}}</p>{% else %}공개 광고주가 없습니다.{% endfor %}</section>''',u=u,cat=cat,rows=rows,ads=ads)
     app.view_functions['advertiser']=advertiser
     @app.get('/advertiser/<int:uid>')
     def v05_advertiser(uid):
@@ -377,7 +380,7 @@ def install(app,db,page,require,user,admin_allowed):
             rows=c.execute('SELECT * FROM v05_ads WHERE uid=? ORDER BY id DESC',(uid,)).fetchall()
             receipts=c.execute('SELECT r.aid,p.merchant,p.amount,p.refunded FROM rl_payments p JOIN rl_ad_refs r ON r.ref=p.ref JOIN v05_ads a ON a.id=r.aid WHERE a.uid=? ORDER BY p.merchant',(uid,)).fetchall()
         paid={r['aid']:r for r in receipts}
-        return render('''<h1>광고센터</h1><p>카테고리별 최대 {{slots}}자리 · {{u.plan}} 추가 할인 {{discount}}% · 일회성 결제</p>
+        return render('''<h1>광고센터</h1><p><a class="btn light" href="/ads/creative">홍보 카드 꾸미기</a></p><p>카테고리별 최대 {{slots}}자리 · {{u.plan}} 추가 할인 {{discount}}% · 일회성 결제</p>
         <p><a href="/billing">결제 내역</a> · <a href="https://www.groble.im/manage/purchase" target="_blank" rel="noopener noreferrer">그로블 주문조회</a> · <a href="/refund-policy">결제·환불 안내</a> · <a href="/support?topic=payment">1:1 결제 문의</a></p>
         {% if not enabled %}<section>온라인 결제 준비 중입니다. 기존 신청 내역은 확인할 수 있습니다.</section>{% endif %}
         {% if not u.public %}<section>광고를 신청하려면 <a class="btn" href="/profile?next=/ads">공개 프로필 설정</a>이 필요합니다. 가격 및 잔여 자리는 먼저 확인할 수 있습니다.</section>{% endif %}
@@ -391,9 +394,11 @@ def install(app,db,page,require,user,admin_allowed):
     def v111_ad_preview():
         u=require();category=request.args.get('category','');starts=request.args.get('starts','');days=request.args.get('days',type=int)
         try:
-            with db() as c:info=v111_ads.preview(c,u,accounts.ad_category(c,u,category),starts,days)
+            with db() as c:
+                info=v111_ads.preview(c,u,accounts.ad_category(c,u,category),starts,days)
+                sample=content130.enrich_ads(c,[dict(uid=u['id'],id=0,name=u['name'],category=info['category'])])[0]
         except ValueError as e:return render('<h1>광고 미리보기</h1><section>{{error}} <a href="/ads">광고센터로 돌아가기</a></section>',error=str(e)),400
-        return render('''<h1>광고 노출 미리보기</h1><p>실제 광고 위치와 회원별 요금을 미리 확인하세요. 미리보기는 신청·결제·노출 집계에 영향을 주지 않습니다.</p><section><h2>예상 노출 위치</h2><div class="v12-phone"><small>✦ 체험단 설계소</small>{% for location in info.locations %}<div class="phone-ad"><small>{{location}}</small><h3>{{'홍보 리뷰어' if info.role=='reviewer' else '홍보 광고주'}} · 광고</h3><p><b>{{info.name}}</b></p><small>{{info.category}} · 미리보기</small></div>{% endfor %}</div><p>실제 광고는 해당 분야 선택 시 공개 프로필 이름으로 노출됩니다.</p></section><div class="grid"><section>집행 기간<h3>{{info.days}}일</h3><p>{{info.starts}} ~ {{info.last}} (마지막 노출일)</p></section><section>신청 가능 자리<h3>{{info.available}} / {{info.slots}}</h3><p>현재 조회 기준이며 결제 신청 때 다시 확인합니다.</p></section><section>최종 결제 금액<h3>{{'{:,}'.format(info.price)}}원</h3><p>{{info.plan}} 할인 {{'{:,}'.format(info.saving)}}원</p></section></div>{% if not info.public %}<section>공개 프로필 설정이 필요합니다. <a href="/profile?next=/ads">프로필 관리</a></section>{% endif %}<form method="get" action="/ads"><input type="hidden" name="category" value="{{info.category}}"><input type="hidden" name="starts" value="{{info.starts}}"><button>광고 상품 선택으로 돌아가기</button></form>''',info=info)
+        return render('''<h1>광고 노출 미리보기</h1><p>실제 광고 위치와 회원별 요금을 미리 확인하세요. 미리보기는 신청·결제·노출 집계에 영향을 주지 않습니다.</p><section><h2>예상 노출 위치</h2><div class="v12-phone"><small>✦ 체험단 설계소</small>{% for location in info.locations %}<div class="phone-ad"><small>{{location}}</small><h3>{{'홍보 리뷰어' if info.role=='reviewer' else '홍보 광고주'}} · 광고</h3><article class="v130-ad-card">{% if sample.image %}<img src="{{sample.image}}" alt="" referrerpolicy="no-referrer">{% else %}<div class="v130-ad-art">✦</div>{% endif %}<div class="v130-ad-copy"><small>AD · 유료 홍보</small><h3>{{sample.business or sample.name}}</h3><p>{{info.category}} · 미리보기</p>{% if sample.bio %}<p>{{sample.bio}}</p>{% endif %}</div></article></div>{% endfor %}</div><p>실제 광고는 해당 분야 선택 시 공개 프로필 소개와 대표 이미지가 포함된 카드로 노출됩니다. 이미지가 없으면 브랜드 심볼을 표시합니다.</p></section><div class="grid"><section>집행 기간<h3>{{info.days}}일</h3><p>{{info.starts}} ~ {{info.last}} (마지막 노출일)</p></section><section>신청 가능 자리<h3>{{info.available}} / {{info.slots}}</h3><p>현재 조회 기준이며 결제 신청 때 다시 확인합니다.</p></section><section>최종 결제 금액<h3>{{'{:,}'.format(info.price)}}원</h3><p>{{info.plan}} 할인 {{'{:,}'.format(info.saving)}}원</p></section></div>{% if not info.public %}<section>공개 프로필 설정이 필요합니다. <a href="/profile?next=/ads">프로필 관리</a></section>{% endif %}<form method="get" action="/ads"><input type="hidden" name="category" value="{{info.category}}"><input type="hidden" name="starts" value="{{info.starts}}"><button>광고 상품 선택으로 돌아가기</button></form>''',info=info,sample=sample)
     @app.get('/ads/<int:aid>/visit')
     def v05_ad_visit(aid):
         with db() as c:
