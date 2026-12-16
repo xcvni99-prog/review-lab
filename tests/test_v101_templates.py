@@ -68,7 +68,7 @@ def test_ad_template(role,plan):
     t=actual_template('v05_routes.py','v05_ads','내 광고 내역')
     days=next(iter(p.AD_PRICES[role]));price=p.ad_price(role,days,plan)
     a=dict(id=1,category='뷰티',days=days,price=price,starts=s.today(),ends='2099-01-01',status='pending',impressions=0,clicks=0,paid_at='',role=role,plan=plan)
-    params=dict(u=dict(role=role,plan=plan,public=1),offers=[dict(days=d,normal=p.AD_DAILY[role]*d,price=p.ad_price(role,d,plan),available=p.AD_SLOTS[role]) for d in p.AD_PRICES[role]],rows=[a],paid={},cat='뷰티',cats=p.CATEGORIES,starts=s.today(),today=s.today(),enabled=True,slots=p.AD_SLOTS[role],discount=p.DISCOUNTS[plan],labels={'pending':'미결제'},token='csrf-test')
+    params=dict(u=dict(role=role,plan=plan,public=1,name="회원"),offers=[dict(days=d,normal=p.AD_DAILY[role]*d,price=p.ad_price(role,d,plan),available=p.AD_SLOTS[role]) for d in p.AD_PRICES[role]],rows=[a],paid={},cat='뷰티',cats=p.CATEGORIES,starts=s.today(),today=s.today(),enabled=True,slots=p.AD_SLOTS[role],discount=p.DISCOUNTS[plan],labels={'pending':'미결제'},token='csrf-test')
     body=t.render(**params)
     assert body.count('광고 신청 및 결제')==len(p.AD_PRICES[role]) and '광고 결제창 다시 열기' in body
     assert f'{price:,}원' in body and 'csrf-test' in body

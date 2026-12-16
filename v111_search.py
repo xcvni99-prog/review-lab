@@ -5,13 +5,15 @@ from urllib.parse import urlencode
 from v05_store import lock_user
 
 LIMIT = 20
-TEXT = {'q':100,'source':50,'region':50,'channel':50,'kind':50,'include':100,'exclude':100}
+TEXT = {'q':100,'source':50,'region':50,'district':50,'channel':50,'kind':50,'include':100,'exclude':100}
 CHOICES = {'mode':('all','fee','ratio','closing'),'tab':('all','new','closing','under','paid','saved'),'status':('active','expired','all'),'view':('cards','list')}
 NUMBERS = {'fee_min':2147483647,'fee_max':2147483647,'capacity_min':2147483647,'applicants_max':2147483647,'deadline_days':365}
 FLAGS = ('paid_only','under_only','known_ratio')
 
 def normalize(raw):
     out={k:str(raw.get(k,'') or '').strip()[:n] for k,n in TEXT.items()}
+    from v12_regions import REGIONS
+    if out['district'] and out['district'] not in REGIONS.get(out['region'],[]):raise ValueError('세부 지역을 확인하세요.')
     for k,choices in CHOICES.items():
         v=raw.get(k,choices[0]);out[k]=v if v in choices else choices[0]
     if out['tab']!='saved':out['status']='active'

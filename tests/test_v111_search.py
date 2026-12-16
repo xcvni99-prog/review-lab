@@ -50,7 +50,7 @@ def test_external_template():
     from test_v101_templates import actual_template
     t=actual_template('app.py','external','상세 검색 조건')
     f=s.normalize({'view':'list','fee_min':'10000','paid_only':'1'})
-    html=t.render(filters={**f,'page':1},advanced_active=True,rows=[],statuses=[],counts={},sources=['포블로그'],status='active',saved=set(),signed_in=True,q='',selected_source='',mode='all',region='',channel='',kind='',tab='all',total=0,page_no=1,prev_url=None,next_url=None,presets=[{'name':'<script>test</script>'}],token='test-token')
+    html=t.render(filters={**f,'page':1},advanced_active=True,rows=[],statuses=[],counts={},sources=['포블로그'],regions=['서울'],district_map={'서울':['강남구']},status='active',saved=set(),signed_in=True,q='',selected_source='',mode='all',region='',channel='',kind='',tab='all',total=0,page_no=1,prev_url=None,next_url=None,presets=[{'name':'<script>test</script>'}],token='test-token')
     assert 'extgrid v111-list' in html and 'name="fee_min"' in html and 'value="10000"' in html
     assert '&lt;script&gt;test&lt;/script&gt;' in html and '<script>test</script>' not in html
     assert 'test-token' in html and '현재 적용된 조건 저장' in html

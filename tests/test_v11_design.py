@@ -24,7 +24,7 @@ def test_plan_cards_keep_checkout(role):
 
 def test_home_external_cards():
     t=actual_template('app.py','home','external_sections')
-    args=dict(u=None,rows=[],proposals=[],q='',choices=dict(category=[],region=[],channel=[]),mode='all',promoted=[],request=SimpleNamespace(args={}),external_stats=dict(n=1,sources=1),external_sections=[dict(title='신규 체험단',link='/external',cards=[dict(title='실제 공고 예시',source='테스트',kind='방문형',image=None,region='서울',channel='블로그',benefit='식사권',fee=10000,deadline='2026-12-31',url='https://example.test/campaign')])])
+    args=dict(u=None,rows=[],proposals=[],q='',choices=dict(category=[],region=[],channel=[]),mode='all',promoted=[],request=SimpleNamespace(args={}),external_stats=dict(n=1,sources=1),closing_stats=dict(n=0),paid_stats=dict(n=1),external_sections=[dict(title='신규 체험단',link='/external',cards=[dict(title='실제 공고 예시',source='테스트',kind='방문형',image=None,region='서울',channel='블로그',benefit='식사권',fee=10000,deadline='2026-12-31',url='https://example.test/campaign')])])
     html=t.render(**args)
     assert '실제 공고 예시' in html and '10,000원' in html and '1건' in html
     args['external_sections']=[]
