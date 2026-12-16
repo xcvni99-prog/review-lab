@@ -24,7 +24,7 @@ def test_role_matrix(service,role,plan):
 
 def test_support_web_isolation(service):
     a,uid=member(service,'owner@example.test','reviewer');b,_=member(service,'other@example.test','advertiser');admin,_=member(service,'admin@example.test','reviewer')
-    assert service.app.test_client().get('/support').status_code==403
+    assert service.app.test_client().get('/support').status_code==200
     assert a.post('/support',data={'topic':'기타','message':'x'}).status_code==403
     assert post(a,'/support',topic='결제·환불',message='<script>secret</script>').status_code==303
     assert '&lt;script&gt;secret&lt;/script&gt;' in html(a,'/support')

@@ -26,7 +26,7 @@ def campaign_data(**changes):
     values=dict(title='신규 V05 공고',category='뷰티',channel='블로그',region='서울',minimum='0',reward='10000',capacity='500',opens=store.today(),closes=(date.fromisoformat(store.today())+timedelta(days=30)).isoformat(),benefit='제공 상품',conditions='신청 조건',description='상세 설명')
     values.update(changes);return values
 
-@pytest.mark.parametrize('path',['/dashboard','/portfolio','/ads','/brands','/mediakit','/admin/ads','/admin/members','/campaign/templates','/reviewers?saved=1'])
+@pytest.mark.parametrize('path',['/dashboard','/portfolio','/brands','/mediakit','/admin/ads','/admin/members','/campaign/templates','/reviewers?saved=1'])
 def test_v05_guests_denied(service,path):assert service.app.test_client().get(path).status_code==403
 
 def test_v05_public_plans_and_signup(service):

@@ -5,6 +5,7 @@ import json
 from flask import request,redirect,abort,send_file
 import v05_policy as policy
 import v05_store as s
+import payment_checkout as checkout
 
 # The HTML stays within the existing page wrapper and pastel style.
 F='<input type="hidden" name="csrf" value="{{ token }}">'
@@ -70,12 +71,29 @@ def install(app,db,page,require,user,admin_allowed):
                 c.execute('UPDATE users SET category=?,channel=?,region=?,visitors=?,public=? WHERE id=?',(cats[0] if cats else oldcat,text('channel',n=100) or next((x[0] for x in inputs if x[1]),u['channel']),text('region',n=100),visitors,int('public' in request.form),u['id']))
                 s.save_profile(c,u['id'],bio,cats,business,website)
                 for ch,link,n in inputs:s.save_channel(c,u['id'],ch,link,n)
-            return redirect('/dashboard')
+            return redirect('/ads' if checkout.safe_return(request.form.get('next'))=='/ads' else '/dashboard')
         with db() as c:p,links=profile_data(c,u['id'])
-        return render('<h1>프로필 관리</h1><section><form method="post">'+F+'''<label>자기소개<textarea name="bio">{{p.bio if p else ''}}</textarea></label><label>활동 지역<input name="region" value="{{u.region}}"></label><label>일 방문자 (자기 신고)<input name="visitors" type="number" min="0" value="{{u.visitors}}"></label><h3>활동 분야</h3><div class="grid">'''+CAT+'''</div>{% if u.role=='reviewer' %}<h3>SNS 활동 채널</h3>{% for ch in channels %}{% set l=links.get(ch) %}<label>{{ch}}<input type="url" name="sns{{loop.index0}}" value="{{l.url if l else ''}}" placeholder="채널 URL"><input type="number" min="0" name="followers{{loop.index0}}" value="{{l.followers if l else 0}}" placeholder="팔로워 (자기 신고)"></label>{% endfor %}{% else %}<label>사업자·업체 정보<input name="business" value="{{p.business if p else ''}}"></label><label>업체 홈페이지<input type="url" name="website" value="{{p.website if p else ''}}"></label>{% endif %}<label><input type="checkbox" name="public" {% if u.public %}checked{% endif %}>공개 프로필 및 검색 노출 동의</label><button>저장</button></form></section>''',u=u,p=p,selected=s.categories(p['categories']) if p else [u['category']],links={x['channel']:x for x in links})
+        return render('<h1>프로필 관리</h1><section><form method="post">'+F+'''<input type="hidden" name="next" value="{{destination}}"><label>자기소개<textarea name="bio">{{p.bio if p else ''}}</textarea></label><label>활동 지역<input name="region" value="{{u.region}}"></label><label>일 방문자 (자기 신고)<input name="visitors" type="number" min="0" value="{{u.visitors}}"></label><h3>활동 분야</h3><div class="grid">'''+CAT+'''</div>{% if u.role=='reviewer' %}<h3>SNS 활동 채널</h3>{% for ch in channels %}{% set l=links.get(ch) %}<label>{{ch}}<input type="url" name="sns{{loop.index0}}" value="{{l.url if l else ''}}" placeholder="채널 URL"><input type="number" min="0" name="followers{{loop.index0}}" value="{{l.followers if l else 0}}" placeholder="팔로워 (자기 신고)"></label>{% endfor %}{% else %}<label>사업자·업체 정보<input name="business" value="{{p.business if p else ''}}"></label><label>업체 홈페이지<input type="url" name="website" value="{{p.website if p else ''}}"></label>{% endif %}<label><input type="checkbox" name="public" {% if u.public %}checked{% endif %}>공개 프로필 및 검색 노출 동의</label><button>저장</button></form></section>''',u=u,p=p,destination=checkout.safe_return(request.args.get('next')),selected=s.categories(p['categories']) if p else [u['category']],links={x['channel']:x for x in links})
     app.view_functions['profile']=profile
     def plans():
-        return render('''<h1>요금제</h1><p>구독료와 홍보 광고는 별도 · 거래 수수료 0%</p><p>회원 유형별 월 구독료와 등급별 기능을 안내합니다. 홍보 광고는 별도 결제이며, 구독은 구독 및 결제 관리에서 신청할 수 있습니다. <a href="/billing">구독 및 결제 관리</a></p>{% for role,label in [('reviewer','리뷰어'),('advertiser','광고주')] %}<h2>{{label}}</h2><div class="grid">{% for plan in plans %}<section><b>{{plan}}</b><h2>{{'{:,}'.format(prices[role][loop.index0])}}원 / 월</h2><p>홍보 광고 추가 할인 {{discounts[plan]}}%</p>{% if role=='reviewer' %}<p>{{['체험단 탐색','수익 기회 확대','전문 리뷰어'][loop.index0]}}</p>{% else %}<p>{{['기본 체험단 모집','마케팅 효율 향상','전문 캠페인 운영'][loop.index0]}}</p>{% endif %}</section>{% endfor %}</div><section style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr>{% for col in ['제공 혜택','FREE','PRO','PREMIUM'] %}<th style="padding:12px;background:#fff4db;text-align:left">{{col}}</th>{% endfor %}</tr></thead><tbody>{% for row in benefits[role] %}<tr>{% for v in row[:4] %}<td style="padding:12px;border-bottom:1px solid #eee;min-width:90px">{{v}}</td>{% endfor %}</tr>{% endfor %}</tbody></table></section>{% endfor %}''',plans=policy.PLANS,prices=policy.PRICES,discounts=policy.DISCOUNTS,benefits={'reviewer':policy.REVIEWER_BENEFITS,'advertiser':policy.ADVERTISER_BENEFITS})
+        member=user();state=None
+        if member:
+            with db() as c:state=checkout.subscription_state(c,member['id'])
+        return render('''<h1>요금제</h1><p>월 자동결제 구독료와 홍보 광고는 별도 · 회원 간 거래 수수료 0%</p>
+        {% if not enabled %}<section>온라인 결제 준비 중입니다. 가격 및 혜택은 아래에서 확인할 수 있습니다.</section>{% endif %}
+        <p><a href="/billing">구독 및 결제 관리</a> · <a href="/ads">홍보 광고</a> · <a href="/refund-policy">결제·환불 안내</a></p>
+        {% for role,label in [('reviewer','리뷰어'),('advertiser','광고주')] %}<h2>{{label}}</h2><div class="grid">{% for plan in plans %}
+        <section><b>{{plan}}</b><h2>{{'{:,}'.format(prices[role][loop.index0])}}원 / 월</h2><p>홍보 광고 추가 할인 {{discounts[plan]}}%</p>
+        {% if role=='reviewer' %}<p>{{['체험단 탐색','수익 기회 확대','전문 리뷰어'][loop.index0]}}</p>{% else %}<p>{{['기본 체험단 모집','마케팅 효율 향상','전문 캠페인 운영'][loop.index0]}}</p>{% endif %}
+        {% if not member %}<a class="btn" href="{{signup[role]}}">{{'무료로 시작' if plan=='FREE' else plan+' 가입 후 신청'}}</a> <a href="{{signin[role]}}">로그인</a>
+        {% elif member.role!=role %}<p>{{label}} 회원 전용 요금제</p>
+        {% elif plan=='FREE' %}{% if member.plan=='FREE' %}<p>현재 이용 등급</p>{% else %}<a class="btn light" href="/billing">구독 관리 및 FREE 전환 안내</a>{% endif %}
+        {% else %}{% if member.plan==plan %}<p>현재 이용 등급</p>{% endif %}
+        {% if state.blocked or (state.pending and (state.pending|length != 1 or state.pending[0].plan != plan)) %}<a class="btn light" href="/billing">기존 구독·신청 관리</a>
+        {% elif enabled %}<form method="post" action="/billing/checkout">'''+F+'''<input type="hidden" name="role" value="{{role}}"><input type="hidden" name="plan" value="{{plan}}"><p>월 {{'{:,}'.format(prices[role][loop.index0])}}원 자동결제 · 해지 전까지 갱신</p><button>{{'결제 이어서 진행' if state.pending else plan+' 결제하기'}}</button></form>
+        {% else %}<button disabled>결제 준비 중</button>{% endif %}{% endif %}</section>{% endfor %}</div>
+        <section style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr>{% for col in ['제공 혜택','FREE','PRO','PREMIUM'] %}<th style="padding:12px;background:#fff4db;text-align:left">{{col}}</th>{% endfor %}</tr></thead><tbody>{% for row in benefits[role] %}<tr>{% for v in row[:4] %}<td style="padding:12px;border-bottom:1px solid #eee;min-width:90px">{{v}}</td>{% endfor %}</tr>{% endfor %}</tbody></table></section>{% endfor %}''',
+        member=member,state=state,enabled=checkout.enabled(),signup={r:checkout.auth_url('/register','/plans',r) for r in policy.PRICES},signin={r:checkout.auth_url('/login','/plans',r) for r in policy.PRICES},plans=policy.PLANS,prices=policy.PRICES,discounts=policy.DISCOUNTS,benefits={'reviewer':policy.REVIEWER_BENEFITS,'advertiser':policy.ADVERTISER_BENEFITS})
     app.view_functions['plans']=plans
     @app.route('/portfolio',methods=['GET','POST'])
     def v05_portfolio():
@@ -315,24 +333,53 @@ def install(app,db,page,require,user,admin_allowed):
         return render('''<h1>리뷰어 미디어킷</h1><section style="background:#f4edf8"><small>REVIEWER MEDIA KIT · {{'PREMIUM' if advanced else 'PRO'}}</small><h2>{{u.name}}</h2><p>{{p.bio if p else ''}}</p><p>{{u.region}} · {{topics|join(' · ')}}</p><h3>SNS 활동 채널</h3>{% for l in links %}<p><a href="{{l.url}}">{{l.channel}}</a> · {{l.followers}}명 (자기 신고)</p>{% endfor %}{% if advanced %}<h3>협업 완료 {{done}}건</h3>{% endif %}<h3>대표 작업물</h3><div class="grid">{% for x in rows %}<section>{% if advanced and x.image %}<img src="{{x.image}}" alt="" style="max-width:100%">{% endif %}<a href="{{x.url}}">{{x.title}}</a> · {{x.kind}}</section>{% endfor %}</div>{% if advanced %}<a class="btn" href="?format=pdf">PDF 다운로드</a>{% else %}<a href="/plans">PREMIUM 미디어킷 PDF</a>{% endif %}</section>''',u=u,p=p,links=links,rows=rows if advanced else rows[:3],advanced=advanced,done=done,topics=s.categories(p['categories']) if p else [u['category']])
     @app.route('/ads',methods=['GET','POST'])
     def v05_ads():
-        u=require();uid=u['id'];role=u['role'];cat=request.args.get('category',policy.CATEGORIES[0]);starts=request.args.get('starts',s.today())
+        u=user();enabled=checkout.enabled()
+        if not u:
+            if request.method=='POST':abort(403)
+            return render('''<h1>광고센터</h1><p>구독과 별개인 일회성 홍보 광고입니다. 로그인 전에도 기간별 가격을 확인할 수 있습니다.</p>
+            <section><a class="btn" href="/login?next=/ads">로그인하고 광고 신청</a> <a href="/register?next=/ads">회원가입</a></section>
+            {% for role,label in [('reviewer','리뷰어'),('advertiser','광고주')] %}<h2>{{label}} 광고 · 카테고리별 {{slots[role]}}자리</h2><section style="overflow:auto"><table><thead><tr><th>기간</th>{% for plan in plans %}<th>{{plan}}</th>{% endfor %}</tr></thead><tbody>{% for days,prices in pricing[role].items() %}<tr><td>{{days}}일</td>{% for price in prices %}<td>{{'{:,}'.format(price)}}원</td>{% endfor %}</tr>{% endfor %}</tbody></table><p><a href="{{signup[role]}}">{{label}}로 가입</a></p></section>{% endfor %}<p><a href="/plans">요금제 비교</a> · <a href="/refund-policy">결제·환불 안내</a></p>''',plans=policy.PLANS,slots=policy.AD_SLOTS,pricing={r:{d:[policy.ad_price(r,d,plan) for plan in policy.PLANS] for d in policy.AD_PRICES[r]} for r in policy.AD_PRICES},signup={r:checkout.auth_url('/register','/ads',r) for r in policy.PRICES})
+        uid=u['id'];role=u['role'];cat=request.args.get('category',policy.CATEGORIES[0]);starts=request.args.get('starts') or s.today()
+        if role not in policy.AD_PRICES or u['plan'] not in policy.PLANS:
+            return render('<h1>광고센터</h1><section>회원 유형 또는 이용 등급 확인이 필요합니다. <a href="/support?topic=payment">1:1 문의</a></section>'),409
         if cat not in policy.CATEGORIES:abort(400)
         try:
             starts=date.fromisoformat(starts).isoformat();date.fromisoformat(starts)+timedelta(days=max(policy.AD_PRICES[role]))
         except (ValueError,OverflowError):abort(400)
         if request.method=='POST':
-            if request.form.get('action')=='cancel':
+            action=request.form.get('action')
+            if action=='checkout':
+                if not enabled:return render('<h1>광고센터</h1><section>온라인 결제 준비 중입니다. <a href="/ads">광고센터 돌아가기</a></section>'),503
+                try:
+                    with db() as c:location=checkout.ad_checkout(c,uid,request.form.get('role',''),request.form.get('plan',''),text('category',True),number('days'),day('starts',s.today()))
+                    return redirect(location,303)
+                except ValueError as e:return render('<h1>광고 신청 확인</h1><section>{{error}} <p><a href="/ads">광고센터</a> · <a href="/profile?next=/ads">프로필 관리</a> · <a href="/support?topic=payment">결제 문의</a></p></section>',error=str(e)),400
+            if action=='cancel':
                 def cancel(c):
+                    s.lock_user(c,uid)
                     r=s.one(c,'SELECT * FROM v05_ads WHERE id=? AND uid=?',(number('id'),uid))
-                    if not r or r['status']!='pending':raise ValueError('취소할 수 없는 광고')
-                    s.ad_lock(c,r['role'],r['category']);c.execute("UPDATE v05_ads SET status='stopped' WHERE id=? AND uid=? AND status='pending'",(r['id'],uid))
+                    if not r:raise ValueError('취소할 수 없는 광고')
+                    s.ad_lock(c,r['role'],r['category']);r=s.one(c,'SELECT * FROM v05_ads WHERE id=? AND uid=?',(r['id'],uid))
+                    if not r or r['status']!='pending' or r['paid_at']:raise ValueError('결제된 광고는 환불 문의를 이용하세요')
+                    c.execute("UPDATE v05_ads SET status='stopped' WHERE id=? AND uid=? AND status='pending'",(r['id'],uid))
                 result=perform(cancel)
             else:result=perform(lambda c:s.request_ad(c,uid,text('category',True),number('days'),day('starts',s.today())))
             return result if isinstance(result,tuple) else redirect('/ads')
         with db() as c:
             offers=[{'days':d,'base':p,'price':policy.ad_price(role,d,u['plan']),'normal':policy.AD_DAILY[role]*d,'available':s.available(c,role,cat,starts,(date.fromisoformat(starts)+timedelta(days=d)).isoformat())} for d,p in policy.AD_PRICES[role].items()]
             rows=c.execute('SELECT * FROM v05_ads WHERE uid=? ORDER BY id DESC',(uid,)).fetchall()
-        return render('<h1>광고센터</h1><p>카테고리별 최대 {{slots}}자리 · {{u.plan}} 추가 할인 {{discount}}% · 광고 신청 및 결제 관리</p>{% if not u.public %}<p>광고를 노출하려면 <a href="/profile">공개 프로필 설정</a>이 필요합니다.</p>{% endif %}<section><form method="get"><select name="category">{% for c in cats %}<option {% if c==cat %}selected{% endif %}>{{c}}</option>{% endfor %}</select><input type="date" name="starts" min="{{today}}" value="{{starts}}"><button>잔여 자리 확인</button></form></section><div class="grid">{% for o in offers %}<section><h2>{{o.days}}일 광고</h2><p>정상가 {{"{:,}".format(o.normal)}}원</p><h3>{{"{:,}".format(o.price)}}원</h3><p>잔여 {{o.available}}자리</p><form method="post">'+F+'<input type="hidden" name="category" value="{{cat}}"><input type="hidden" name="starts" value="{{starts}}"><input type="hidden" name="days" value="{{o.days}}"><button {% if not o.available or starts<today %}disabled{% endif %}>{{"광고 신청" if o.available and starts>=today else "신청 불가"}}</button></form></section>{% endfor %}</div><section><h2>내 광고 내역</h2>{% for a in rows %}<p>{{a.category}} · {{a.days}}일 · {{a.price}}원 · {{a.starts}} ~ {{a.ends}} (종료일 제외) · {{"기간 종료" if a.ends<=today else labels.get(a.status,a.status)}} · 노출 {{a.impressions}} · 클릭 {{a.clicks}} · CTR {{"%.1f"|format(100*a.clicks/a.impressions if a.impressions else 0)}}%</p>{% if a.status=="pending" %}<form method="post" action="/billing/ad-checkout">'+F+'<input type="hidden" name="id" value="{{a.id}}"><button>광고 결제창 열기</button></form><form method="post">'+F+'<input type="hidden" name="id" value="{{a.id}}"><button name="action" value="cancel">신청 취소</button></form>{% endif %}{% else %}광고 신청 내역이 없습니다.{% endfor %}</section>',u=u,offers=offers,rows=rows,cat=cat,starts=starts,today=s.today(),slots=policy.AD_SLOTS[role],discount=policy.DISCOUNTS[u['plan']],labels={'pending':'승인·결제 확인 대기','active':'승인 / 기간 내 집행','stopped':'중지','rejected':'거절'})
+            receipts=c.execute('SELECT r.aid,p.merchant,p.amount,p.refunded FROM rl_payments p JOIN rl_ad_refs r ON r.ref=p.ref JOIN v05_ads a ON a.id=r.aid WHERE a.uid=? ORDER BY p.merchant',(uid,)).fetchall()
+        paid={r['aid']:r for r in receipts}
+        return render('''<h1>광고센터</h1><p>카테고리별 최대 {{slots}}자리 · {{u.plan}} 추가 할인 {{discount}}% · 일회성 결제</p>
+        <p><a href="/billing">결제 내역</a> · <a href="https://www.groble.im/manage/purchase" target="_blank" rel="noopener noreferrer">그로블 주문조회</a> · <a href="/refund-policy">결제·환불 안내</a> · <a href="/support?topic=payment">1:1 결제 문의</a></p>
+        {% if not enabled %}<section>온라인 결제 준비 중입니다. 기존 신청 내역은 확인할 수 있습니다.</section>{% endif %}
+        {% if not u.public %}<section>광고를 신청하려면 <a class="btn" href="/profile?next=/ads">공개 프로필 설정</a>이 필요합니다. 가격 및 잔여 자리는 먼저 확인할 수 있습니다.</section>{% endif %}
+        <section><form method="get"><label>카테고리<select name="category">{% for c in cats %}<option {% if c==cat %}selected{% endif %}>{{c}}</option>{% endfor %}</select></label><label>광고 시작일<input type="date" name="starts" min="{{today}}" value="{{starts}}"></label><button>잔여 자리 확인</button></form></section>
+        <div class="grid">{% for o in offers %}<section><h2>{{o.days}}일 광고</h2><p>정상가 {{"{:,}".format(o.normal)}}원</p><h3>{{"{:,}".format(o.price)}}원</h3><p>잔여 {{o.available}}자리</p>
+        <form method="post">'''+F+'''<input type="hidden" name="action" value="checkout"><input type="hidden" name="role" value="{{u.role}}"><input type="hidden" name="plan" value="{{u.plan}}"><input type="hidden" name="category" value="{{cat}}"><input type="hidden" name="starts" value="{{starts}}"><input type="hidden" name="days" value="{{o.days}}"><button {% if not enabled or not u.public or not o.available or starts<today %}disabled{% endif %}>{{"광고 신청 및 결제" if enabled and u.public and o.available and starts>=today else "신청 불가"}}</button></form></section>{% endfor %}</div>
+        <section><h2>내 광고 내역</h2>{% for a in rows %}<section><p>{{a.category}} · {{a.days}}일 · {{"{:,}".format(a.price)}}원 · {{a.starts}} ~ {{a.ends}} (종료일 제외) · {{"기간 종료" if a.ends<=today else labels.get(a.status,a.status)}} · 노출 {{a.impressions}} · 클릭 {{a.clicks}} · CTR {{"%.1f"|format(100*a.clicks/a.impressions if a.impressions else 0)}}%</p>
+        {% if paid.get(a.id) %}<p>결제 {{"{:,}".format(paid[a.id].amount)}}원 · 환불 {{"{:,}".format(paid[a.id].refunded)}}원 · 결제번호 {{paid[a.id].merchant}}</p>{% endif %}
+        {% if a.status=="pending" and not a.paid_at %}{% if enabled and u.public and a.starts>=today and u.plan==a.plan and u.role==a.role %}<form method="post" action="/billing/ad-checkout">'''+F+'''<input type="hidden" name="id" value="{{a.id}}"><button>광고 결제창 다시 열기</button></form>{% else %}<p>결제 준비 상태, 시작일 또는 회원 등급을 확인하세요.</p>{% endif %}<form method="post">'''+F+'''<input type="hidden" name="id" value="{{a.id}}"><button name="action" value="cancel">미결제 신청 취소</button></form><small>이미 결제했다면 취소 대신 문의를 이용하세요.</small>{% endif %}<p><a href="/support?topic=payment">결제·환불 문의</a></p></section>{% else %}광고 신청 내역이 없습니다.{% endfor %}</section>''',u=u,offers=offers,rows=rows,paid=paid,cat=cat,starts=starts,today=s.today(),enabled=enabled,slots=policy.AD_SLOTS[role],discount=policy.DISCOUNTS[u['plan']],labels={'pending':'미결제 / 확인 대기','active':'승인 / 기간 내 집행','stopped':'중지','rejected':'거절'})
     @app.get('/ads/<int:aid>/visit')
     def v05_ad_visit(aid):
         with db() as c:
@@ -350,7 +397,7 @@ def install(app,db,page,require,user,admin_allowed):
         with db() as c:
             rows=c.execute('SELECT a.*,u.name FROM v05_ads a JOIN users u ON u.id=a.uid ORDER BY a.id DESC').fetchall()
             sales=c.execute("SELECT role,days,COUNT(*) AS n,SUM(price) AS total FROM v05_ads WHERE paid_at<>'' GROUP BY role,days ORDER BY role,days").fetchall()
-        return render('<h1>관리자 광고 관리</h1><p>웹훅 결제 확인 또는 관리자 확인으로 광고를 집행합니다.</p><section><h2>상품별 결제 확인 금액</h2><p>기존 광고 승인 기준 · 환불 차감 금액은 결제 원장을 확인하세요.</p>{% for x in sales %}<p>{{"리뷰어" if x.role=="reviewer" else "광고주"}} {{x.days}}일 · {{x.n}}건 · {{"{:,}".format(x.total)}}원</p>{% else %}확인된 결제 내역이 없습니다.{% endfor %}</section>{% for a in rows %}<section><b>{{a.name}} · {{a.category}} · {{a.role}}</b><p>{{a.starts}} ~ {{a.ends}} · {{a.price}}원 · {{a.status}} · 노출 {{a.impressions}} / 클릭 {{a.clicks}}</p>{% if a.status in ["pending","active"] %}<form method="post">'+F+'<input type="hidden" name="id" value="{{a.id}}">{% if a.status=="pending" %}<label><input type="checkbox" name="payment_confirmed" value="1">결제 확인</label><button name="status" value="active">승인·집행</button><button name="status" value="rejected">거절</button>{% endif %}<button name="status" value="stopped">중지</button></form>{% endif %}</section>{% else %}<section>광고 신청이 없습니다.</section>{% endfor %}',rows=rows,sales=sales)
+        return render('<h1>관리자 광고 관리</h1><p>웹훅 결제 확인 또는 관리자 확인으로 광고를 집행합니다. <a href="/admin/payment-events">결제·환불 원장</a> · <a href="/admin/support">회원 결제 문의</a></p><section><h2>상품별 결제 확인 금액</h2><p>기존 광고 승인 기준 · 환불 차감 금액은 결제 원장을 확인하세요.</p>{% for x in sales %}<p>{{"리뷰어" if x.role=="reviewer" else "광고주"}} {{x.days}}일 · {{x.n}}건 · {{"{:,}".format(x.total)}}원</p>{% else %}확인된 결제 내역이 없습니다.{% endfor %}</section>{% for a in rows %}<section><b>{{a.name}} · {{a.category}} · {{a.role}}</b><p>{{a.starts}} ~ {{a.ends}} · {{a.price}}원 · {{a.status}} · 노출 {{a.impressions}} / 클릭 {{a.clicks}}</p>{% if a.status in ["pending","active"] %}<form method="post">'+F+'<input type="hidden" name="id" value="{{a.id}}">{% if a.status=="pending" %}<label><input type="checkbox" name="payment_confirmed" value="1">결제 확인</label><button name="status" value="active">승인·집행</button><button name="status" value="rejected">거절</button>{% endif %}<button name="status" value="stopped">중지</button></form>{% endif %}</section>{% else %}<section>광고 신청이 없습니다.</section>{% endfor %}',rows=rows,sales=sales)
     @app.route('/admin/members',methods=['GET','POST'])
     def v05_admin_members():
         admin()
