@@ -1,0 +1,19 @@
+<section><form class="rl-tools">
+<label>관리 목록 통합 검색<input name="q" maxlength="100" value="{{q}}" placeholder="글 제목·닉네임·회원 번호·댓글·신고 사유·조치"></label>
+<label>통계 기간<select name="days">{% for d in ('7','30','90') %}<option {% if days==d %}selected{% endif %} value="{{d}}">최근 {{d}}일</option>{% endfor %}</select></label>
+<button>조회</button><a href="/admin/community">초기화</a></form>
+<nav class="rl-tabs" aria-label="관리 메뉴">{% for key,label in [('posts','게시글'),('comments','댓글'),('reports','신고'),('users','회원'),('audit','이력')] %}<a href="#{{key}}">{{label}}</a>{% endfor %}</nav>
+<h2>최근 {{days}}일 커뮤니티 통계</h2>
+<p>검색과 무관한 전체 통계 · 한국 시간 기준</p>
+<p>활동 회원 <b>{{active}}명</b> · 전체 기간 미처리 신고 <b>{{pending}}건</b></p>
+<small>공개 글·댓글 작성자와 품앗이 참여 중·완료 회원을 중복 없이 계산합니다.</small>
+<p>첫 활동 {{newcomers}}명 · 공개 모집 글 {{recruits}}건</p>
+<small>첫 활동은 현재 남아 있는 공개·참여 기록 중 가장 이른 날짜 기준입니다.</small>
+<p>다른 회원의 댓글이 있는 글 {{replies.responded}} / {{replies.total}}건{% if replies.total %} ({{(100*replies.responded/replies.total)|round(1)}}%){% endif %}</p>
+<p>현재 활동 제한 {{restricted}}명 · 7일 이상 미처리 신고 {{stale}}건</p>
+<details><summary>주간·월간 추이</summary><small>선택 기간 내 기록만 합산합니다. 주 시작은 월요일입니다.</small>{% for (unit,label),numbers in periods.items() %}<p>{{unit}} {{label}} · 글 {{numbers[0]}}건 · 댓글 {{numbers[1]}}건</p>{% else %}<p>활동 없음</p>{% endfor %}</details>
+<p>품앗이 완료 {{participation.done}} / {{participation.n}}건
+{% if participation.n %}({{(100*participation.done/participation.n)|round(1)}}%){% endif %} · 기간 내 참여 기준, 대기·반려·취소 제외</p>
+<details><summary>게시판별 공개 글</summary>{% for name,n in breakdown %}<p>{{name}} · {{n}}건</p>{% else %}<p>공개 글 없음</p>{% endfor %}</details>
+<details><summary>일별 게시글 통계 및 댓글</summary>{% for day,n,m in trend %}<p>{{day}} · 글 {{n}}건 · 댓글 {{m}}건</p>{% else %}<p>활동 없음</p>{% endfor %}</details>
+<details><summary>신고 사유 상위 10개</summary>{% for row in reasons %}<p>{{row.reason}} · {{row.n}}건</p>{% else %}<p>신고 없음</p>{% endfor %}</details></section>
