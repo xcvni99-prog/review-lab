@@ -11,6 +11,8 @@ NUMBERS = {'fee_min':2147483647,'fee_max':2147483647,'capacity_min':2147483647,'
 FLAGS = ('paid_only','under_only','known_ratio')
 
 def normalize(raw):
+    from external_query import RETIRED_SOURCE
+    if raw.get("source")==RETIRED_SOURCE:raise ValueError("지원이 종료된 플랫폼입니다. 검색 조건을 초기화해 주세요.")
     out={k:str(raw.get(k,'') or '').strip()[:n] for k,n in TEXT.items()}
     from v12_regions import REGIONS
     if out['district'] and out['district'] not in REGIONS.get(out['region'],[]):raise ValueError('세부 지역을 확인하세요.')

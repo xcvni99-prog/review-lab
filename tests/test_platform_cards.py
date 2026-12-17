@@ -21,7 +21,7 @@ def rows(n,html,dates=None):
     ('리뷰플레이스',RP,'pr/?id=123','2026-12-21'),
     ('포포몬',POP,'next/campaign/234','2026-12-17'),
     ('레뷰',REVU,'campaign/345','2026-12-17'),
-    ('서울오빠','<a href="/campaign/?c=123"><b>[배송형] 과일</b>D-day 신청 11 / 모집 3</a>','campaign/?c=123','2026-12-17')])
+    ])
 def test_listing(name,html,path,deadline):
     cards=rows(name,html+html,{'345':DAY})
     assert len(cards)==1 and cards[c.SOURCES[name]+path]['deadline']==deadline
@@ -45,8 +45,8 @@ def test_access_refusal(monkeypatch):
         raise urllib.error.HTTPError(url,403,'Forbidden',{},None)
     monkeypatch.setattr(c,'fetch',fetch)
     with pytest.raises(urllib.error.HTTPError):
-        c.scan('서울오빠',c.SOURCES['서울오빠'])
-    assert urls==[c.SOURCES['서울오빠']+'robots.txt']
+        c.scan('리뷰플레이스',c.SOURCES['리뷰플레이스'])
+    assert urls==[c.SOURCES['리뷰플레이스']+'robots.txt']
 
 def test_no_guessing():
     assert not rows('레뷰',REVU)
@@ -77,8 +77,33 @@ def test_request_boundary():
 def test_search_notice(service):
     with service.db() as db:
         db.execute('INSERT INTO collection_status(source,checked,status,count) VALUES(?,?,?,?)',
-                   ('서울오빠','2026-12-17T00:59:00+00:00','수집 보류: HTTPError HTTP 403',0))
-    r=service.app.test_client().get('/external',query_string={'source':'서울오빠'})
+                   ('리뷰플레이스','2026-12-17T00:59:00+00:00','수집 보류: HTTPError HTTP 403',0))
+    r=service.app.test_client().get('/external',query_string={'source':'리뷰플레이스'})
     text=r.get_data(as_text=True)
-    assert r.status_code==200 and '서울오빠 공식 홈에서 확인' in text and '원본 사이트 접근 제한' in text
+    assert r.status_code==200 and '리뷰플레이스 공식 홈에서 확인' in text and '원본 사이트 접근 제한' in text
     assert 'HTTPError' not in text
+
+def test_retired_source(monkeypatch):
+    monkeypatch.setattr(c,'fetch',lambda *a:pytest.fail('unexpected request'))
+    assert '서울오빠' not in c.SOURCES
+    with pytest.raises(ValueError):
+        c.scan('서울오빠','https://www.seoulouba.co.kr/')
+
+def test_archived_source_hidden(service):
+    from test_app import login
+    with service.db() as db:
+        for source in ('서울오빠','레뷰'):
+            db.execute('INSERT INTO external_campaigns(source,url,title,deadline,first_seen,last_seen) VALUES(?,?,?,?,?,?)',
+                       (source,'https://example.test/'+source,source+' 모집','2099-01-01','2026-12-01','2026-12-01'))
+        db.execute('INSERT INTO collection_status(source,checked,status,count) VALUES(?,?,?,?)',
+                   ('서울오빠','2026-12-17','ok',1))
+    client=service.app.test_client()
+    login(client)
+    assert client.get('/external',query_string={'source':'서울오빠'}).status_code==400
+    for path in ('/external','/admin/collection','/admin/campaigns'):
+        response=client.get(path)
+        assert response.status_code==200
+        assert '서울오빠' not in response.get_data(as_text=True)
+    assert '레뷰 모집' in client.get('/external').get_data(as_text=True)
+    with service.db() as db:
+        assert db.execute('SELECT COUNT(*) AS n FROM external_campaigns').fetchone()['n']==2

@@ -1,3 +1,4 @@
+from external_query import ACTIVE_SOURCE
 import os, sqlite3, secrets, hmac, json
 from contextlib import contextmanager
 from flask import Flask, request, session, redirect, render_template_string, abort
@@ -342,7 +343,7 @@ def external_favorite():
  with db() as c:
   if request.form.get('remove')=='1':c.execute('DELETE FROM external_favorites WHERE uid=? AND url=?',(u['id'],url))
   else:
-   if not c.execute('SELECT url FROM external_campaigns WHERE url=? AND hidden=0',(url,)).fetchone():abort(404)
+   if not c.execute('SELECT url FROM external_campaigns WHERE '+ACTIVE_SOURCE+' AND url=? AND hidden=0',(url,)).fetchone():abort(404)
    c.execute('INSERT INTO external_favorites(uid,url) VALUES(?,?) ON CONFLICT(uid,url) DO NOTHING',(u['id'],url))
  from flask import flash
  flash("관심 공고에서 해제했습니다." if request.form.get("remove")=="1" else "관심 공고에 저장했습니다.")
@@ -388,8 +389,8 @@ def external():
   saved={r['url'] for r in c.execute('SELECT url FROM external_favorites WHERE uid=?',(u['id'],)).fetchall()} if u else set()
   total=c.execute('SELECT COUNT(*) AS n FROM ('+sql+') AS filtered',args).fetchone()['n']
   page_no=min(page_no,max(1,(total+size-1)//size))
-  rows=[dict(r) for r in c.execute(sql+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[size,(page_no-1)*size]).fetchall()];statuses=[dict(r) for r in c.execute('SELECT * FROM collection_status ORDER BY source').fetchall()]
-  counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) AS n FROM external_campaigns WHERE hidden=0 AND deadline>=? AND title NOT LIKE '%파트너스 포스팅 이벤트%' AND title NOT LIKE '%회원가입 이벤트%' AND title NOT LIKE '%연말 결산%' GROUP BY source",(today.isoformat(),)).fetchall()}
+  rows=[dict(r) for r in c.execute(sql+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[size,(page_no-1)*size]).fetchall()];statuses=[dict(r) for r in c.execute('SELECT * FROM collection_status WHERE '+ACTIVE_SOURCE+' ORDER BY source').fetchall()]
+  counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) AS n FROM external_campaigns WHERE "+ACTIVE_SOURCE+" AND hidden=0 AND deadline>=? AND title NOT LIKE '%파트너스 포스팅 이벤트%' AND title NOT LIKE '%회원가입 이벤트%' AND title NOT LIKE '%연말 결산%' GROUP BY source",(today.isoformat(),)).fetchall()}
  for r in rows:
   try:r['days']=(dt.date.fromisoformat(r['deadline'])-today).days
   except (ValueError, TypeError):
@@ -410,8 +411,8 @@ def admin_collection():
  u=require()
  if not admin_allowed(u):abort(403)
  with db() as c:
-  rows=c.execute('SELECT * FROM collection_status ORDER BY source').fetchall()
-  history=c.execute('SELECT * FROM collection_runs ORDER BY checked DESC LIMIT 100').fetchall()
+  rows=c.execute('SELECT * FROM collection_status WHERE '+ACTIVE_SOURCE+' ORDER BY source').fetchall()
+  history=c.execute('SELECT * FROM collection_runs WHERE '+ACTIVE_SOURCE+' ORDER BY checked DESC LIMIT 100').fetchall()
   import datetime as dt
   today=dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date().isoformat()
   quality=c.execute("""SELECT source,COUNT(*) AS total,
@@ -422,17 +423,17 @@ def admin_collection():
    SUM(CASE WHEN benefit IS NOT NULL AND benefit<>'' THEN 1 ELSE 0 END) AS benefits,
    SUM(CASE WHEN fee IS NOT NULL THEN 1 ELSE 0 END) AS fees,
    SUM(CASE WHEN region IS NOT NULL AND region<>'' THEN 1 ELSE 0 END) AS regions
-   FROM external_campaigns GROUP BY source ORDER BY source""",(today,today)).fetchall()
+   FROM external_campaigns WHERE """+ACTIVE_SOURCE+""" GROUP BY source ORDER BY source""",(today,today)).fetchall()
   quality=[dict(r) for r in quality]
   reports={}
-  for r in c.execute('SELECT * FROM collection_details ORDER BY checked DESC LIMIT 100').fetchall():
+  for r in c.execute('SELECT * FROM collection_details WHERE '+ACTIVE_SOURCE+' ORDER BY checked DESC LIMIT 100').fetchall():
    if r['source'] not in reports:
     try:reports[r['source']]=json.loads(r['report'])
     except (ValueError,TypeError):pass
   from collector import SOURCES
   settings={r['source']:r['enabled'] for r in c.execute('SELECT * FROM collection_settings').fetchall()}
   platforms=[dict(source=k,enabled=settings.get(k,1)) for k in SOURCES]
-  metrics=c.execute('SELECT * FROM collection_metrics ORDER BY checked DESC LIMIT 100').fetchall()
+  metrics=c.execute('SELECT * FROM collection_metrics WHERE '+ACTIVE_SOURCE+' ORDER BY checked DESC LIMIT 100').fetchall()
   stats={}
   for r in metrics:
    a=stats.setdefault(r['source'],[0,0,0]);a[0]+=1;a[1]+=int(r['saved']>0);a[2]+=r['seconds']
@@ -457,9 +458,9 @@ def admin_campaigns():
  if request.method=='POST':
   action=request.form.get('hidden')
   if action not in ('0','1'):abort(400)
-  with db() as c:c.execute('UPDATE external_campaigns SET hidden=? WHERE url=?',(int(action),request.form.get('url','')))
+  with db() as c:c.execute('UPDATE external_campaigns SET hidden=? WHERE '+ACTIVE_SOURCE+' AND url=?',(int(action),request.form.get('url','')))
   return redirect('/admin/campaigns?'+urlencode(request.args.to_dict()),code=303)
- q=request.args.get('q','')[:100];source=request.args.get('source','');state=request.args.get('state','all');n=max(1,request.args.get('page',1,type=int));args=[];sql=' FROM external_campaigns WHERE 1=1'
+ q=request.args.get('q','')[:100];source=request.args.get('source','');state=request.args.get('state','all');n=max(1,request.args.get('page',1,type=int));args=[];sql=' FROM external_campaigns WHERE '+ACTIVE_SOURCE
  if q:sql+=' AND title LIKE ?';args.append('%'+q+'%')
  if source in SOURCES:sql+=' AND source=?';args.append(source)
  if state=='active':sql+=' AND hidden=0 AND deadline>=?';args.append(today)

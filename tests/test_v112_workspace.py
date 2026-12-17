@@ -57,8 +57,10 @@ def test_member_summary(workspace):
     assert w.member_summary(workspace,4,'reviewer')['confirmed']==0
 
 def test_admin_summary(workspace):
-    workspace.execute('CREATE TABLE external_campaigns(url TEXT PRIMARY KEY)')
+    workspace.execute('CREATE TABLE external_campaigns(url TEXT PRIMARY KEY,source TEXT NOT NULL)')
+    workspace.execute("INSERT INTO external_campaigns VALUES ('a','서울오빠'),('b','레뷰')")
     a=w.admin_summary(workspace)
+    assert a['external']==1
     assert a['members']==4 and a['jobs']==4 and a['campaigns']==2
     assert a['payment_review']==0 and a['reports']==0
 
@@ -91,6 +93,6 @@ def test_workspace_templates(workspace,marker,kind):
     elif kind=='jobs':
         rows,counts,overdue=w.job_rows(workspace,1);args=dict(rows=rows,counts=counts,overdue=overdue,state='',q='',order='recent')
     else:
-        workspace.execute('CREATE TABLE external_campaigns(url TEXT PRIMARY KEY)');args=dict(d=w.admin_summary(workspace))
+        workspace.execute('CREATE TABLE external_campaigns(url TEXT PRIMARY KEY,source TEXT NOT NULL)');args=dict(d=w.admin_summary(workspace))
     html=Environment(autoescape=True,undefined=StrictUndefined).from_string(body).render(labels=labels,**args)
     assert marker in html and '타인 비공개' not in html

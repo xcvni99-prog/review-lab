@@ -1,8 +1,12 @@
 """Read-only external campaign filtering, shared by production and SQL tests."""
 import datetime as dt
 
+# Keep archived rows intact while excluding them before counting or paging.
+RETIRED_SOURCE = '서울오빠'
+ACTIVE_SOURCE = f"source <> '{RETIRED_SOURCE}'"
+
 def build_query(today,q,source,region,channel,kind,tab,mode,status,uid,advanced=None):
- sql="SELECT * FROM external_campaigns WHERE hidden=0 AND title NOT LIKE '%파트너스 포스팅 이벤트%' AND title NOT LIKE '%회원가입 이벤트%' AND title NOT LIKE '%연말 결산%'";args=[]
+ sql="SELECT * FROM external_campaigns WHERE "+ACTIVE_SOURCE+" AND hidden=0 AND title NOT LIKE '%파트너스 포스팅 이벤트%' AND title NOT LIKE '%회원가입 이벤트%' AND title NOT LIKE '%연말 결산%'";args=[]
  if status!='all':sql+=' AND deadline'+('>=?' if status=='active' else '<?');args.append(today.isoformat())
  def literal_like(value):return '%'+value.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
  for word in q.split()[:8]:

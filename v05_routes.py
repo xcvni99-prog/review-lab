@@ -1,4 +1,5 @@
 """V0.5 views; existing Flask application owns sessions, CSRF and database."""
+from external_query import ACTIVE_SOURCE
 from datetime import date,timedelta
 from urllib.parse import urlsplit
 import json
@@ -315,7 +316,7 @@ def install(app,db,page,require,user,admin_allowed):
         if minimum is None or minimum<1:minimum=100000
         now=s.today();since=(date.fromisoformat(now)-timedelta(days=6)).isoformat()
         with db() as c:
-            external_sql="SELECT source,url,title,deadline,fee,first_seen FROM external_campaigns WHERE COALESCE(hidden,0)=0 AND deadline>=?"
+            external_sql="SELECT source,url,title,deadline,fee,first_seen FROM external_campaigns WHERE "+ACTIVE_SOURCE+" AND COALESCE(hidden,0)=0 AND deadline>=?"
             internal_sql="SELECT c.id,c.title,c.reward,c.created,m.closes FROM campaigns c LEFT JOIN v05_campaigns m ON c.id=m.cid WHERE (m.cid IS NULL OR (m.status='open' AND m.opens<=? AND m.closes>=?))"
             args=[now];args2=[now,now]
             if mode=='new':external_sql+=' AND first_seen>=?';args.append(since);internal_sql+=' AND c.created>=?';args2.append(since)

@@ -7,7 +7,7 @@ from public_cards import extract_cards
 import platform_cards
 from cloudreview import campaign_fields
 from collection_store import save_collection
-SOURCES={'리뷰노트':'https://www.reviewnote.co.kr/','레뷰':'https://www.revu.net/','디너의여왕':'https://dinnerqueen.net/','포포몬':'https://popomon.com/','미블':'https://www.mrblog.net/','포블로그':'https://4blog.net/','서울오빠':'https://www.seoulouba.co.kr/','리뷰플레이스':'https://reviewplace.co.kr/','클라우드리뷰':'https://cloudreview.co.kr/','아싸뷰':'https://assaview.co.kr/'}
+SOURCES={'리뷰노트':'https://www.reviewnote.co.kr/','레뷰':'https://www.revu.net/','디너의여왕':'https://dinnerqueen.net/','포포몬':'https://popomon.com/','미블':'https://www.mrblog.net/','포블로그':'https://4blog.net/','리뷰플레이스':'https://reviewplace.co.kr/','클라우드리뷰':'https://cloudreview.co.kr/','아싸뷰':'https://assaview.co.kr/'}
 AGENT='ReviewLabCollector/0.4'
 KST=dt.timezone(dt.timedelta(hours=9))
 class HTML(HTMLParser):
@@ -59,11 +59,11 @@ def deadline(text, today=None):
 
 def canonical(base,href):
  u=up.urlsplit(up.urljoin(base,href));return up.urlunsplit((u.scheme,u.netloc,up.quote(u.path,safe='/:%'),up.quote(u.query,safe='=&%+;:/?'),''))
-PATTERNS={'리뷰노트':r'/campaigns/\d+/?','디너의여왕':r'/taste/\d+/?','포블로그':r'/campaign/\d+/?','아싸뷰':r'/campaign\.php','레뷰':r'/campaigns?/\d+/?','포포몬':r'/campaigns?/\d+/?','클라우드리뷰':r'/(?:campaign/(?:detail|view2)|campaigns?|review)/\d+/?','미블':r'/(?:campaigns?|review)/\d+/?','서울오빠':r'/campaign/?','리뷰플레이스':r'/pr/?'}
-LISTS={'클라우드리뷰':['/campaign/blog','/campaign/buy','/campaign/instagram','/campaign/short','/campaign/up'],'레뷰':['/category/제품','/category/지역','/category/오늘오픈'],'서울오빠':['/campaign/?cat=377'],'리뷰플레이스':['/pr/?ct1=제품'],'리뷰노트':['/campaigns','/campaigns?sort=TODAY','/campaigns?sort=VISIT'],'디너의여왕':['/taste','/taste?ct=기자단'],'포블로그':['/list/all','/list/all/reporter'],'아싸뷰':['/campaign_list.php','/campaign_list.php?type=area','/campaign_list.php?type=product','/campaign_list.php?type=reporter']}
+PATTERNS={'리뷰노트':r'/campaigns/\d+/?','디너의여왕':r'/taste/\d+/?','포블로그':r'/campaign/\d+/?','아싸뷰':r'/campaign\.php','레뷰':r'/campaigns?/\d+/?','포포몬':r'/campaigns?/\d+/?','클라우드리뷰':r'/(?:campaign/(?:detail|view2)|campaigns?|review)/\d+/?','미블':r'/(?:campaigns?|review)/\d+/?','리뷰플레이스':r'/pr/?'}
+LISTS={'클라우드리뷰':['/campaign/blog','/campaign/buy','/campaign/instagram','/campaign/short','/campaign/up'],'레뷰':['/category/제품','/category/지역','/category/오늘오픈'],'리뷰플레이스':['/pr/?ct1=제품'],'리뷰노트':['/campaigns','/campaigns?sort=TODAY','/campaigns?sort=VISIT'],'디너의여왕':['/taste','/taste?ct=기자단'],'포블로그':['/list/all','/list/all/reporter'],'아싸뷰':['/campaign_list.php','/campaign_list.php?type=area','/campaign_list.php?type=product','/campaign_list.php?type=reporter']}
 def detail(name,url):
  u=up.urlsplit(url)
- key={'아싸뷰':'cp_id','서울오빠':'c','리뷰플레이스':'id'}.get(name)
+ key={'아싸뷰':'cp_id','리뷰플레이스':'id'}.get(name)
  return bool(re.fullmatch(PATTERNS.get(name,r'(?!)'),u.path) and (not key or re.fullmatch(r'\d+',up.parse_qs(u.query).get(key,[''])[0])))
 def card_title(name,label):
  if name=='포블로그':
@@ -86,7 +86,6 @@ def platform_deadline(name,text,today=None):
   if m:return (today+dt.timedelta(days=int(m[1]))).isoformat() if int(m[1])<=180 else None
   return None
  if name=='클라우드리뷰':text=re.sub(r'(?<![\d.])(\d{2})[.](\d{1,2})[.](\d{1,2})(?!\d)',r'20\1.\2.\3',text)
- if name=='서울오빠':text=re.sub(r'(?<![\d-])(\d{2})-(\d{2})-(\d{2})(?!\d)',r'20\1-\2-\3',text)
  d=deadline(text,today)
  if d:return d
  # Do not replace an explicitly ended recruitment range with unrelated relative text.
@@ -118,7 +117,7 @@ def campaign_title(name,p,label):
   # Only accept a labelled campaign title, not an entire navigation/card string.
   m=re.search(r'(?:공고명|캠페인명|체험단명)\s*[:：]\s*(.{3,150}?)(?=\s+(?:신청|모집|마감)|$)',label)
   if m:title=m[1].strip()
- if name in ('서울오빠','리뷰플레이스'):
+ if name=='리뷰플레이스':
   headings=[h for h in p.headings if h.startswith('[') and 3<len(h)<160]
   if headings:title=headings[0]
   elif label:
@@ -216,7 +215,7 @@ opener=req.build_opener(NoRedirect())
 def fetch(url):
  for attempt in range(2):
   try:
-   with opener.open(req.Request(url,headers={'User-Agent':AGENT}),timeout=20 if up.urlsplit(url).hostname=='www.seoulouba.co.kr' else 10) as r:return r.read(1500000).decode(r.headers.get_content_charset() or 'utf-8','replace')
+   with opener.open(req.Request(url,headers={'User-Agent':AGENT}),timeout=10) as r:return r.read(1500000).decode(r.headers.get_content_charset() or 'utf-8','replace')
   except urllib.error.HTTPError as e:
    if e.code not in (500,502,503,504) or attempt:raise
   except (TimeoutError,urllib.error.URLError):
@@ -298,6 +297,7 @@ def home_scan(name,base,robots):
  return rows,notes
 
 def scan(name,base):
+ if name not in SOURCES:raise ValueError("unknown source")
  robots=rp.RobotFileParser();host=up.urlsplit(base).hostname
  try:robots.parse(fetch(up.urljoin(base,'/robots.txt')).splitlines())
  except urllib.error.HTTPError as e:
@@ -328,8 +328,8 @@ def scan(name,base):
    if not nxt and u.scheme=='https' and u.hostname==host and not detail(name,link) and re.search(r'체험단|캠페인|방문형|배송형|기자단|모집공고',label) and not re.search(r'로그인|회원가입|신청하기|광고주|마이페이지',label) and len(queue)<24 and link!=base:nxt=link
    if nxt and nxt not in visited and nxt not in queue:queue.append(nxt)
    if u.scheme=='https' and u.hostname==host and detail(name,link):
-    if name in ('아싸뷰','서울오빠','리뷰플레이스'):
-     key={'아싸뷰':'cp_id','서울오빠':'c','리뷰플레이스':'id'}[name]
+    if name in ('아싸뷰','리뷰플레이스'):
+     key={'아싸뷰':'cp_id','리뷰플레이스':'id'}[name]
      link=up.urlunsplit((u.scheme,u.netloc,u.path,key+'='+up.parse_qs(u.query)[key][0],''))
     else:link=up.urlunsplit((u.scheme,u.netloc,u.path.rstrip('/'),u.query if u.path.endswith('.php') else '',''))
     if link not in candidates or len(label)>len(candidates[link]):candidates[link]=label

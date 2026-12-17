@@ -34,13 +34,9 @@ def test_point_not_cash():
  assert result[4] is None and '100,000 포인트' in result[3] and result[-1]=='구매형'
 
 def test_public_query_detail():
- assert c.detail('서울오빠','https://www.seoulouba.co.kr/campaign/?c=292898')
- assert not c.detail('서울오빠','https://www.seoulouba.co.kr/campaign/?cat=377')
+ assert not c.detail('서울오빠','https://www.seoulouba.co.kr/campaign/?c=292898')
  assert c.detail('리뷰플레이스','https://reviewplace.co.kr/pr/?id=325615')
  assert not c.detail('리뷰플레이스','https://reviewplace.co.kr/pr/?ct1=제품')
-
-def test_seoul_recruitment_dates():
- assert c.platform_deadline('서울오빠','크리에이터 모집 26-12-08 ~ 26-12-14',dt.date(2026,12,14))=='2026-12-14'
 
 def test_dinnerqueen_schedule_from_live_diagnostic():
  today=dt.date(2026,12,14)
