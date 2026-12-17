@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from flask import Flask, request, session, redirect, render_template_string, abort
 import direct150
 import growth153
+from brand155 import tab_label
 from direct150 import safe_return, auth_url
 import v111_search as search111
 import v12_accounts as accounts
@@ -67,13 +68,22 @@ with db() as c:
 with db() as c:
  c.execute("CREATE TABLE IF NOT EXISTS external_favorites(uid BIGINT NOT NULL,url TEXT NOT NULL,PRIMARY KEY(uid,url))")
 with db() as c:search111.migrate(c)
-PAGE='''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">{% if seo153 is defined and seo153 %}<title>{{seo153.title}}</title>
+PAGE='''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><title>체험단 설계소{% if tab155|default('') %} | {{tab155}}{% endif %}</title>
+<meta name="theme-color" content="#EDE5FA">
+<meta name="apple-mobile-web-app-title" content="체험단 설계소">
+<link rel="icon" href="/favicon.ico?v=155" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/icon-16.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icon-32.png">
+<link rel="icon" type="image/svg+xml" sizes="any" href="/static/favicon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+{% if seo153 is defined and seo153 %}
 <meta name="description" content="{{seo153.description}}"><link rel="canonical" href="{{seo153.url}}">
 <meta property="og:locale" content="ko_KR"><meta property="og:type" content="website">
 <meta property="og:title" content="{{seo153.title}}"><meta property="og:description" content="{{seo153.description}}">
 <meta property="og:url" content="{{seo153.url}}"><meta property="og:image" content="{{seo153.image}}">
 <meta name="twitter:card" content="summary_large_image">
-{% else %}<title>체험단 설계소</title>{% if seo153 is defined and seo153 is none %}<meta name="robots" content="noindex,follow">{% endif %}{% endif %}<style>
+{% else %}{% if seo153 is defined and seo153 is none %}<meta name="robots" content="noindex,follow">{% endif %}{% endif %}<style>
 *{box-sizing:border-box}body{margin:0;color:#20232d;font:15px 'NanumSquare', 'Malgun Gothic',system-ui,sans-serif;background:#fafafa}a{color:inherit;text-decoration:none}a:hover{color:#8c642d}header{height:70px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:white;border-bottom:1px solid #e9e3ed;gap:20px}header b{font-size:23px}nav{display:flex;gap:24px;align-items:center}aside{width:235px;padding:24px 18px;background:#fff;min-height:calc(100vh - 70px)}aside a{display:block;padding:12px;border-radius:9px;margin:4px 0}aside a:hover,aside a.active{background:#ffedb9}aside small{display:block;margin:24px 0 8px;color:#777} .shell{display:flex}main{flex:1;min-width:0;padding:32px;background:linear-gradient(115deg,#fff4db 0%,#fce9e8 45%,#dce5fa 100%);min-height:calc(100vh - 70px)}section,.panel{background:#ffffffed;border:1px solid #fff;border-radius:15px;padding:22px;margin:16px 0}input,select,button,textarea{font:inherit;padding:12px;border:1px solid #e0dce5;border-radius:9px;margin:5px;max-width:100%;background:white}button,.btn{background:#20232d;color:white;cursor:pointer;border:0;padding:12px 20px;border-radius:9px;display:inline-block}.btn:hover{color:white;background:#393a45}.light{background:white;color:#20232d;border:1px solid #ddd}.light:hover{color:#20232d;background:#fff3d2}label{display:block}small{color:#68636d}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.grid section{margin:0}h1{font-size:32px}h2{font-size:22px}.hero{display:grid;grid-template-columns:1fr 1fr;gap:25px;align-items:center;padding:12px 0 20px}.hero h1{font-size:clamp(32px,4vw,58px);margin:10px 0}.hero em{color:#92652f;font-style:normal}.hero p{line-height:1.8}.features{display:grid;grid-template-columns:1fr 1fr;gap:12px}.features a{background:#ffffffed;border-radius:15px;padding:20px}.features strong{display:block;margin-bottom:8px}.search{display:flex;gap:8px;background:white;padding:8px;border-radius:14px}.search input{flex:1;min-width:0;border:0}.filters{display:flex;flex-wrap:wrap}.campaign{display:flex;align-items:center;gap:16px;padding:15px 4px;border-bottom:1px solid #eee;flex-wrap:wrap}.campaign strong{flex:1;min-width:180px}.tag{background:#ffedb9;padding:6px 12px;border-radius:9px}.muted{color:#666}.tabs{display:flex;gap:14px;flex-wrap:wrap;margin:15px 0}.tabs a{padding:8px 12px;border-radius:8px;background:#fff9}.tabs .active{background:#20232d;color:white}.benefits{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.benefits div{padding:8px}.benefits b{display:block;margin-bottom:6px}@media(max-width:900px){aside{display:none}header{height:auto;flex-wrap:wrap;padding:15px}nav{flex-wrap:wrap;gap:12px}main{padding:18px}.hero{grid-template-columns:1fr}.benefits{grid-template-columns:1fr 1fr}}@media(max-width:480px){.features{grid-template-columns:1fr}.benefits{grid-template-columns:1fr}}
 
 /* V0.5 UI: consistent control sizing and responsive brand forms */
@@ -175,7 +185,7 @@ def page(body,**kw):
  unread130=0
  if u:
   with db() as c:unread130=sum(not r['read'] for r in content130.notifications(c,u['id'],external=True))
- return render_template_string(PAGE,sister154=not request.path.startswith("/admin"),seo153=kw.pop('seo153',False),unread130=unread130,welcome130=u['id'] if u and request.path=='/' else None,u=u,is_admin=admin_allowed(u),body=render_template_string(body,**kw),welcome=bool(u and request.path=='/' and session.pop('v12_welcome',False)))
+ return render_template_string(PAGE,tab155=tab_label(request.url_rule.rule if request.url_rule else '',kw),sister154=not request.path.startswith("/admin"),seo153=kw.pop('seo153',False),unread130=unread130,welcome130=u['id'] if u and request.path=='/' else None,u=u,is_admin=admin_allowed(u),body=render_template_string(body,**kw),welcome=bool(u and request.path=='/' and session.pop('v12_welcome',False)))
 def form_int(name):
  try:return int(request.form[name])
  except (ValueError, TypeError):abort(400)
@@ -276,6 +286,16 @@ def reset_password():
 def logout():session.clear();return redirect('/')
 @app.route('/plans')
 def plans():return page('<h1>요금제</h1>{% for role,prices in [("리뷰어",[0,9900,13900]),("광고주",[0,19900,39900])] %}<h2>{{role}}</h2><div class="grid">{% for p in prices %}<section><b>{{["FREE","PRO","PREMIUM"][loop.index0]}}</b><h2>{{"{:,}".format(p)}}원 / 월</h2><p>{{ (["체험단 검색","광고주 추천 및 제안 수신","직접 협업 제안 및 우선 노출"] if role=="리뷰어" else ["기본 모집","정밀 추천 및 캠페인 관리","통합 마케팅 운영"])[loop.index0] }}</p></section>{% endfor %}</div>{% endfor %}<p>개발 버전: 결제 미연동</p>')
+@app.get('/favicon.ico')
+def favicon155():
+ return app.send_static_file('favicon.ico')
+
+@app.get('/manifest.webmanifest')
+def manifest155():
+ response=app.send_static_file('manifest.webmanifest')
+ response.mimetype='application/manifest+json'
+ return response
+
 @app.route('/')
 def home():
  u=user(); q=request.args.get('q','').strip(); category=request.args.get('category',''); region=request.args.get('region',''); channel=request.args.get('channel',''); mode=request.args.get('mode','all')
