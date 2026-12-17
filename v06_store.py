@@ -26,7 +26,7 @@ def migrate(c,pg=False):
 def data(c,uid):
     u=s.one(c,'SELECT * FROM users WHERE id=?',(uid,))
     if not u:raise ValueError('회원 없음')
-    d=dict(u); profile=s.one(c,'SELECT categories FROM v05_profiles WHERE uid=?',(uid,))
+    d=dict(s.promo160.member(c,u)); profile=s.one(c,'SELECT categories FROM v05_profiles WHERE uid=?',(uid,))
     d['topics']=s.categories(profile['categories']) if profile else []
     if not d['topics'] and d['category']:d['topics']=[d['category']]
     links=c.execute('SELECT channel,followers FROM v05_channels WHERE uid=?',(uid,)).fetchall()
@@ -59,7 +59,7 @@ def stats(c,uid):
 
 def recommendations(c,campaign):
     out=[]
-    for r in c.execute("SELECT id FROM users WHERE role='reviewer' AND public=1 AND plan IN ('PRO','PREMIUM')").fetchall():
+    for r in c.execute("SELECT id FROM users WHERE role='reviewer' AND public=1 AND (plan IN ('PRO','PREMIUM') OR EXISTS (SELECT 1 FROM v160_grants g WHERE g.uid=users.id AND g.expires>?))",(s.promo160.now(),)).fetchall():
         d=data(c,r['id']);d['score'],d['checks']=score(d,campaign);d['stats']=stats(c,d['id']);out.append(d)
     return sorted(out,key=lambda d:(-(d['score'] if d['score'] is not None else -1),-p.tier(d['plan']),-d['stats']['completed'],d['id']))
 
@@ -67,7 +67,7 @@ def offer(c,uid,receivers,title,message,reward,due,conditions='',cid=None):
     # Lock participants in a consistent order, protecting monthly cap and eligibility.
     receivers=list(dict.fromkeys(int(x) for x in receivers))
     if not receivers or uid in receivers:raise ValueError('대상 선택 오류')
-    users={i:s.lock_user(c,i) for i in sorted([uid,*receivers])}; u=users[uid]
+    users={i:s.lock_member(c,i) for i in sorted([uid,*receivers])}; u=users[uid]
     if u['role'] not in ('reviewer','advertiser'):raise ValueError('회원 유형 오류')
     batch=(1,10,30)[p.tier(u['plan'])] if u['role']=='advertiser' else 1
     if len(receivers)>batch:raise ValueError('일괄 제안 한도')
@@ -98,7 +98,7 @@ def decide_offer(c,uid,pid,action):
     if not r or r['status']!='대기' or (action=='취소' and r['sender']!=uid) or (action in ('수락','거절') and r['receiver']!=uid) or action not in ('수락','거절','취소'):raise ValueError('제안 권한 또는 상태 오류')
     jid=None
     if action=='수락':
-        users={i:s.lock_user(c,i) for i in sorted([r['sender'],r['receiver']])}
+        users={i:s.lock_member(c,i) for i in sorted([r['sender'],r['receiver']])}
         a=next((x for x in users.values() if x['role']=='advertiser'),None); b=next((x for x in users.values() if x['role']=='reviewer'),None)
         if not a or not b or not p.paid(b['plan']):raise ValueError('협업 자격 변경')
         t=s.one(c,'SELECT * FROM v06_offer_terms WHERE pid=?',(pid,)); old=s.one(c,'SELECT * FROM campaigns WHERE id=?',(r['campaign'],)) if r['campaign'] else None
@@ -132,7 +132,7 @@ def job(c,uid,jid,lock=False):
     return r
 
 def change_job(c,uid,jid,action,**v):
-    j=job(c,uid,jid,True); u=s.lock_user(c,uid); adv=j['advertiser']==uid; status=j['status']
+    j=job(c,uid,jid,True); u=s.lock_member(c,uid); adv=j['advertiser']==uid; status=j['status']
     if status in ('completed','cancelled'):raise ValueError('종료된 캠페인')
     if action=='mission':
         if not adv or not p.paid(u['plan']) or status not in ('working','revision') or not v.get('title','').strip():raise ValueError('미션 설정 불가')
@@ -165,7 +165,7 @@ def rate(c,uid,jid,stars,note):
     c.execute('INSERT INTO v06_ratings(jid,author,target,stars,note,created) VALUES(?,?,?,?,?,?)',(jid,uid,target,stars,note,s.stamp()))
 
 def save_item(c,uid,kind,title,body='',reward=0):
-    u=s.lock_user(c,uid)
+    u=s.lock_member(c,uid)
     if kind not in LIMITS or (kind=='package_advertiser' and u['role']!='advertiser') or (kind!='package_advertiser' and u['role']!='reviewer'):raise ValueError('권한 오류')
     cap=LIMITS[kind][p.tier(u['plan'])]
     n=s.count(c,'SELECT COUNT(*) AS n FROM v06_items WHERE uid=? AND kind=?',(uid,kind))
@@ -176,12 +176,12 @@ def save_item(c,uid,kind,title,body='',reward=0):
 
 
 def save_preference(c,uid,reward):
-    u=s.lock_user(c,uid)
+    u=s.lock_member(c,uid)
     if u['role']!='reviewer' or not p.paid(u['plan']) or reward<0:raise ValueError('맞춤 조건 권한 오류')
     c.execute('INSERT INTO v06_preferences(uid,minimum_reward) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET minimum_reward=excluded.minimum_reward',(uid,reward))
 
 def update_item(c,uid,i,kind,title,body,reward):
-    u=s.lock_user(c,uid)
+    u=s.lock_member(c,uid)
     if kind not in LIMITS or not p.paid(u['plan']) or (kind=='package_advertiser')!=(u['role']=='advertiser') or not title.strip() or reward<0:raise ValueError('수정 권한 또는 내용 오류')
     if not s.one(c,'SELECT id FROM v06_items WHERE uid=? AND id=? AND kind=?',(uid,i,kind)):raise ValueError('등록 항목 없음')
     if kind=='keyword' and s.one(c,'SELECT id FROM v06_items WHERE uid=? AND kind=? AND title=? AND id<>?',(uid,kind,title,i)):raise ValueError('이미 등록된 키워드')

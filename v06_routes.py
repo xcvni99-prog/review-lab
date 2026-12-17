@@ -49,6 +49,7 @@ def install(app,db,page,require,user):
         if u['role']=='reviewer' and not p.paid(u['plan']):abort(403)
         with db() as c:
             r=s.one(c,'SELECT id,name,role,plan FROM users WHERE id=? AND public=1',(target,))
+            r=s.promo160.member(c,r)
             if not r or r['role']==u['role'] or (r['role']=='reviewer' and not p.paid(r['plan'])):abort(404)
             templates=c.execute("SELECT * FROM v06_items WHERE uid=? AND kind='template' ORDER BY id DESC",(u['id'],)).fetchall() if p.paid(u['plan']) else []
             template=next((x for x in templates if x['id']==request.args.get('template',type=int)),None)

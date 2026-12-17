@@ -28,7 +28,7 @@ def verify(headers,raw,secret):
     sig=hmac.new(secret.encode(),ts.encode()+b'.'+raw,hashlib.sha256).hexdigest()
     return bool(secret and any(hmac.compare_digest(sig,headers.get(k,'')) for k in ('X-Groble-Signature','X-Groble-Signature-Previous')))
 def ad_link(c,uid,aid):
-    u=s.lock_user(c,uid)
+    u=s.lock_member(c,uid)
     a=s.one(c,'SELECT * FROM v05_ads WHERE id=? AND uid=?',(aid,uid))
     if not a:raise ValueError('결제 가능한 광고 신청이 아닙니다')
     s.ad_lock(c,a['role'],a['category'])

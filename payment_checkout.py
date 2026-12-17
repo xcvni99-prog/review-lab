@@ -59,7 +59,7 @@ def subscription_link(c, uid, role, plan):
 
 
 def ad_checkout(c, uid, role, plan, category, days, starts):
-    u = s.lock_user(c, uid)
+    u = s.lock_member(c, uid)
     if role != u['role'] or plan != u['plan'] or (role, plan, days) not in ADS:
         raise ValueError('회원 유형이나 등급이 변경되었습니다. 광고센터에서 가격을 다시 확인하세요.')
     if not u['public']:

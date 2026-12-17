@@ -1,0 +1,31 @@
+<h1>가입 이벤트 관리</h1>
+<p>모든 시각은 한국 시간 기준입니다. 설정 변경·중단은 이후 가입에만 적용됩니다. 이미 지급한 혜택은 유지됩니다.</p>
+{% macro settings(e) %}
+<form method="post" class="grid">
+<input type="hidden" name="csrf" value="{{token}}">
+<input type="hidden" name="revision" value="{{e.revision if e else ''}}">
+<label>이벤트명 · 배지에 표시<input name="name" required maxlength="48" value="{{e.name if e else ''}}"></label>
+<label>초대코드<input name="code" required pattern="[A-Za-z0-9_\-]{3,32}" value="{{e.code if e else ''}}" {% if e %}readonly{% endif %}></label>
+<label>무료 체험 등급<select name="plan">{% for plan in ('PREMIUM','PRO') %}<option {% if e and e.plan==plan %}selected{% endif %}>{{plan}}</option>{% endfor %}</select></label>
+<label>전체 선착순 인원<input name="capacity" type="number" min="1" max="100000" required value="{{e.capacity if e else 50}}"></label>
+{% for key,label in roles.items() %}<label>{{label}} 지급 일수 · 0이면 제외<input type="number" min="0" max="365" required name="{{key}}" value="{{e[key] if e else 30}}"></label>{% endfor %}
+{% for key,label in [('starts','시작'),('ends','종료')] %}<label>{{label}} 시각<input type="datetime-local" required name="{{key}}" value="{{display(e[key] if e else (t if key=='starts' else t+2592000),'%Y-%m-%dT%H:%M')}}"></label>{% endfor %}
+<button name="action" value="{{'edit' if e else 'create'}}">{{'변경 저장' if e else '이벤트 생성'}}</button>
+</form>{% endmacro %}
+<section><details><summary>새 이벤트 만들기</summary>{{settings(none)}}</details></section>
+{% for e in events %}
+<section>
+<h2>{{e.name}}</h2><p>{{reason(e,t) or '진행 중'}} · {{display(e.starts)}} ~ {{display(e.ends)}}</p>
+<label>블로그용 가입 링크<input readonly value="{{base}}{{e.code}}" onclick="this.select()"></label>
+<p>{{e.plan}} · 리뷰어 {{e.reviewer}}일 · 광고주 {{e.advertiser}}일</p>
+<p>지급 {{e.issued}} / {{e.capacity}}명 · 잔여 {{e.capacity-e.issued}}명 · 체험 중 {{metrics[e.code].active if e.code in metrics else 0}}명</p>
+{% if e.issued %}<p>공고 등록 또는 신청 {{metrics[e.code].engaged}}명 · 유료 구독 결제 이력 {{metrics[e.code].converted}}명 ({{'%.1f'|format(100*metrics[e.code].converted/e.issued)}}%)</p>{% endif %}
+<form method="post"><input type="hidden" name="csrf" value="{{token}}"><input type="hidden" name="code" value="{{e.code}}"><input type="hidden" name="revision" value="{{e.revision}}">
+<button name="action" value="{{'stop' if e.enabled else 'start'}}">{{'신규 지급 중단' if e.enabled else '신규 지급 허용'}}</button></form>
+<details><summary>이벤트 설정 변경</summary>{{settings(e)}}</details></section>
+{% endfor %}
+<section><h2>가입 혜택 지급 이력</h2>
+{% for g in history[:50] %}<p>{{g.code}} · 회원 #{{g.uid}} · {{roles[g.role]}} · {{g.plan}} · {{display(g.granted)}} ~ {{display(g.expires)}}</p>
+{% else %}지급 내역이 없습니다.{% endfor %}
+{% if number>1 %}<a href="?page={{number-1}}">이전</a>{% endif %}
+{% if history|length>50 %}<a href="?page={{number+1}}">다음</a>{% endif %}</section>

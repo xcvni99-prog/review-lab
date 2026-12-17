@@ -32,6 +32,7 @@ LABELS = {
     '/forgot-password': '비밀번호 찾기',
     '/reset-password': '비밀번호 재설정',
     '/dashboard': '내 대시보드',
+    '/my/event': '내 가입 혜택',
     '/account': '계정 관리',
     '/profile': '내 프로필',
     '/portfolio': '포트폴리오',
