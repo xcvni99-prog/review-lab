@@ -1,0 +1,21 @@
+{% set x=r.get('extra170',{}) %}
+<fieldset class="lab17" data-step="0"><legend>체험 방식</legend>
+<label>유형<select name="kind"><option value="">선택 안 함</option>{% for k in kinds170 %}<option {% if x.kind==k %}selected{% endif %}>{{k}}</option>{% endfor %}</select></label>
+<p>추가 채널 · 위에서 선택한 기본 채널과 함께 모집합니다.</p>
+<div class="chips17">{% for ch in ch170 %}<label><input type="checkbox" name="extra" value="{{ch}}" {% if ch in x.get('channels',[])[1:] %}checked{% endif %}>{{ch}}</label>{% endfor %}</div>
+<label>복수 채널 조건<select name="multi"><option value="one">한 채널 선택</option><option value="all" {% if x.mode=='모두' %}selected{% endif %}>모두 작성</option></select></label>
+</fieldset>
+<fieldset class="lab17" data-step="1"><legend>혜택과 사진</legend>
+<label>제공 상품 상당액 (원) · 원고료 제외<input type="number" min="0" max="2147483647" name="value" value="{{x.get('value') if x.get('value') is not none else ''}}"></label>
+<label>본인 부담금·배송비<input name="expenses" maxlength="300" value="{{x.expenses}}"></label>
+<label>방문 장소·가능 시간<input name="venue" maxlength="300" value="{{x.venue}}"></label>
+<p>사용 권한이 있는 공개 HTTPS 이미지 주소만 입력하세요. 개인정보와 만료되는 링크는 제외하세요.</p>
+{% for i in range(4) %}<label>{{'대표 사진' if i==0 else '상세 사진 '~i}}<input type="url" name="photo{{i}}" placeholder="https://" maxlength="1500" value="{{x.get('images',[])[i]|default('')}}"></label>{% endfor %}
+{% for k,label in schedule170 %}<label>{{label}}<input type="date" name="{{k}}" value="{{x.get(k,'')}}"></label>{% endfor %}
+</fieldset>
+<fieldset class="lab17" data-step="2"><legend>리뷰 작성 안내</legend>
+<label>필수 키워드 · 쉼표로 구분<input name="keywords" maxlength="300" value="{{x.keywords}}"></label>
+{% for k,label in [('photos','사진 수'),('videos','영상 수'),('words','글자 수')] %}<label>최소 {{label}}<input name="{{k}}" type="number" min="0" max="2147483647" value="{{x[k] if x.get(k) is not none else ''}}"></label>{% endfor %}
+<button type="button" id="transfer17">첫 키워드로 키워드 설계소 열기 ↗</button><button type="button" id="mission17">분야별 미션 예시 넣기</button>
+<label>작성 미션<textarea name="mission" maxlength="2000">{{x.mission}}</textarea></label>
+</fieldset>

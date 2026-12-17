@@ -10,6 +10,7 @@ import v05_store as s
 import payment_checkout as checkout
 import growth153
 import promo160
+import campaign170
 import direct150
 import v111_ads
 import v12_accounts as accounts
@@ -44,7 +45,7 @@ def day(name,default):
 
 def install(app,db,page,require,user,admin_allowed):
     with db() as c:s.migrate(c, bool(__import__('os').environ.get('DATABASE_URL')))
-    def render(body,**kw):return page(body,cats=policy.CATEGORIES,channels=policy.CHANNELS,**kw)
+    def render(body,**kw):return page(body,cats=policy.CATEGORIES,channels=policy.CHANNELS,kinds170=campaign170.KINDS,schedule170=campaign170.SCHEDULE,ch170=campaign170.CHANNELS,**kw)
     def admin():
         u=require()
         if not admin_allowed(u):abort(403)
@@ -189,7 +190,7 @@ def install(app,db,page,require,user,admin_allowed):
             result=perform(change);return result if isinstance(result,tuple) else redirect('/brands')
         with db() as c:rows=c.execute('SELECT * FROM v05_brands WHERE uid=? ORDER BY id DESC',(uid,)).fetchall()
         return render('<h1>브랜드 관리</h1><section><form method="post" class="brand-form">'+F+'<input name="name" required placeholder="브랜드명"><textarea name="description" placeholder="브랜드 정보"></textarea><button>등록</button></form></section>{% for r in rows %}<section><form method="post" class="brand-form brand-edit">'+F+'<input type="hidden" name="id" value="{{r.id}}"><input name="name" value="{{r.name}}"><textarea name="description">{{r.description}}</textarea><button name="action" value="edit">수정</button><button name="action" value="delete">삭제</button></form></section>{% endfor %}',rows=rows)
-    campaign_form='''<h1>{{heading}}</h1><section>{% if quota is defined %}<p>이번 달 등록 가능 · {{quota}}</p>{% endif %}{% if guest|default(false) %}<p>같은 탭에서 30분간 임시 보관합니다. 개인정보는 입력하지 마세요.</p><noscript>임시 작성에는 자바스크립트가 필요합니다.</noscript>{% endif %}<form method="post" {% if quota is defined or guest|default(false) %}id="wizard150" data-guest="{{1 if guest|default(false) else 0}}" data-quota="{{quota|default("")}}"{% endif %}>'''+F+'''{% for k,n in [('title','제목'),('category','분야'),('channel','채널'),('region','지역'),('minimum','최소 방문자'),('reward','원고료'),('capacity','모집 인원')] %}<label>{{n}}{% if k in ['minimum','reward','capacity'] %}<input name="{{k}}" type="number" min="{{1 if k=='capacity' else 0}}" value="{{r.get(k,1 if k=='capacity' else 0)}}" required>{% elif k=='category' or k=='channel' %}<select name="{{k}}">{% for v in ((cats if k=='category' else channels)|list + ([r[k]] if r.get(k) and r[k] not in (cats if k=='category' else channels) else [])) %}<option {% if v==r.get(k) %}selected{% endif %}>{{v}}</option>{% endfor %}</select>{% else %}<input name="{{k}}" value="{{r.get(k,'')}}" required>{% endif %}</label>{% endfor %}<label>모집 시작일<input type="date" name="opens" value="{{r.get('opens',today)}}" required></label><label>모집 마감일<input type="date" name="closes" value="{{r.get('closes',default_end)}}" required></label><label>제공 혜택<input name="benefit" value="{{r.get('benefit','')}}"></label><label>신청 조건<textarea name="conditions">{{r.get('conditions','')}}</textarea></label><label>모집 상세 내용<textarea name="description">{{r.get('description','')}}</textarea></label><button>저장</button></form></section>'''
+    campaign_form='''<h1>{{heading}}</h1><section>{% if quota is defined %}<p>이번 달 등록 가능 · {{quota}}</p>{% endif %}{% if guest|default(false) %}<p>같은 탭에서 30분간 임시 보관합니다. 개인정보는 입력하지 마세요.</p><noscript>임시 작성에는 자바스크립트가 필요합니다.</noscript>{% endif %}<form method="post" {% if quota is defined or guest|default(false) %}id="wizard150" data-guest="{{1 if guest|default(false) else 0}}" data-quota="{{quota|default("")}}"{% endif %}>'''+F+'''{% for k,n in [('title','제목'),('category','분야'),('channel','채널'),('region','지역'),('minimum','최소 방문자'),('reward','원고료'),('capacity','모집 인원')] %}<label>{{n}}{% if k in ['minimum','reward','capacity'] %}<input name="{{k}}" type="number" min="{{1 if k=='capacity' else 0}}" value="{{r.get(k,1 if k=='capacity' else 0)}}" required>{% elif k=='category' or k=='channel' %}<select name="{{k}}">{% for v in ((cats if k=='category' else ch170)|list + ([r[k]] if r.get(k) and r[k] not in (cats if k=='category' else ch170) else [])) %}<option {% if v==r.get(k) %}selected{% endif %}>{{v}}</option>{% endfor %}</select>{% else %}<input name="{{k}}" value="{{r.get(k,'')}}" required>{% endif %}</label>{% endfor %}<label>모집 시작일<input type="date" name="opens" value="{{r.get('opens',today)}}" required></label><label>모집 마감일<input type="date" name="closes" value="{{r.get('closes',default_end)}}" required></label><label>제공 혜택<input name="benefit" value="{{r.get('benefit','')}}"></label><label>신청 조건<textarea name="conditions">{{r.get('conditions','')}}</textarea></label><label>모집 상세 내용<textarea name="description">{{r.get('description','')}}</textarea></label>{% include "fields170.html" %}<button>저장</button></form></section>'''
     def campaign_values():
         start=day('opens',s.today());end=day('closes',(date.fromisoformat(s.today())+timedelta(days=30)).isoformat())
         if end<start:abort(400)
@@ -208,7 +209,7 @@ def install(app,db,page,require,user,admin_allowed):
     def campaign_view():
         u=require('advertiser');uid=u['id']
         if request.method=='POST':
-            values,meta=campaign_values();result=perform(lambda c:s.add_campaign(c,uid,values,meta))
+            values,meta=campaign_values();result=perform(lambda c:campaign170.create(c,uid,values,meta))
             return result if isinstance(result,tuple) else redirect(f'/campaign/{result}?created=1')
         r={};copy_id=request.args.get('copy',type=int);template_id=request.args.get('template',type=int)
         if copy_id or template_id:
@@ -217,11 +218,12 @@ def install(app,db,page,require,user,admin_allowed):
                 if copy_id:
                     old,m=campaign_data(c,copy_id)
                     if not old or old['owner']!=uid:abort(404)
-                    r=campaign_dict(old,m);r.pop('opens',None);r.pop('closes',None)
+                    r=campaign_dict(old,m);r["extra170"]=campaign170.get(c,copy_id);r.pop('opens',None);r.pop('closes',None)
                 else:
                     t=s.one(c,'SELECT payload FROM v05_templates WHERE id=? AND uid=?',(template_id,uid))
                     if not t:abort(404)
                     r=json.loads(t['payload']);r.pop('opens',None);r.pop('closes',None)
+        for k,_ in campaign170.SCHEDULE:r.get("extra170",{}).pop(k,None)
         with db() as c:quota=direct150.remaining(c,u)
         return render(campaign_form,r=r,quota=quota,heading='공고 등록',today=s.today(),default_end=(date.fromisoformat(s.today())+timedelta(days=30)).isoformat())
     app.view_functions['campaign']=campaign_view
@@ -230,6 +232,7 @@ def install(app,db,page,require,user,admin_allowed):
         u=require('advertiser');uid=u['id']
         with db() as c:
             r,m=campaign_data(c,cid)
+            x=campaign170.get(c,cid)
             if not r or r['owner']!=uid:abort(404)
         if request.method=='POST':
             values,meta=campaign_values()
@@ -237,20 +240,23 @@ def install(app,db,page,require,user,admin_allowed):
                 locked=s.lock_member(c,uid);c.execute('UPDATE campaigns SET id=id WHERE id=?',(cid,))
                 if values[-1]<1 or values[-1]<s.count(c,"SELECT COUNT(*) AS n FROM v05_applications WHERE cid=? AND status IN ('selected','submitted','completed')",(cid,)):raise ValueError('선정 인원보다 적게 변경할 수 없습니다.')
                 if meta[0]>s.today() and not policy.paid(locked['plan']):raise ValueError('예약 등록은 PRO 이상')
+                campaign170.record(c,cid)
                 c.execute('UPDATE campaigns SET title=?,category=?,channel=?,region=?,minimum=?,reward=?,capacity=? WHERE id=? AND owner=?',(*values,cid,uid))
                 c.execute('INSERT INTO v05_campaigns(cid,opens,closes,benefit,conditions,description) VALUES(?,?,?,?,?,?) ON CONFLICT(cid) DO UPDATE SET opens=excluded.opens,closes=excluded.closes,benefit=excluded.benefit,conditions=excluded.conditions,description=excluded.description',(cid,*meta))
+                campaign170.save(c,cid,values,meta)
             result=perform(edit);return result if isinstance(result,tuple) else redirect('/campaign/'+str(cid))
-        return render(campaign_form,r=campaign_dict(r,m),heading='공고 수정',today=s.today(),default_end=(date.fromisoformat(s.today())+timedelta(days=30)).isoformat())
+        return render(campaign_form,r=dict(campaign_dict(r,m),extra170=x),heading='공고 수정',today=s.today(),default_end=(date.fromisoformat(s.today())+timedelta(days=30)).isoformat())
     def detail(cid):
         u=user()
         with db() as c:
             r,m=campaign_data(c,cid)
             if not r:abort(404)
+            x=campaign170.get(c,cid)
             own=bool(u and u['id']==r['owner']);a=s.one(c,'SELECT * FROM v05_applications WHERE cid=? AND reviewer=?',(cid,u['id'] if u else 0))
             if m and m['opens']>s.today() and not own:abort(404)
             saved=bool(u and u['role']=='reviewer' and s.one(c,'SELECT cid FROM v152_saved WHERE cid=? AND reviewer=?',(cid,u['id'])))
             n=s.count(c,"SELECT COUNT(*) AS n FROM v05_applications WHERE cid=? AND status<>'cancelled'",(cid,))
-        return render('{% if opened and not own %}<span hidden data-visit153="/campaign/{{r.id}}/view" data-token="{{token}}"></span>{% endif %}<h1>{{r.title}}</h1>{% if own %}<a class="btn" href="/campaign/{{r.id}}/stats">모집 성과</a>{% elif u and u.role=="reviewer" and (opened or saved) %}<form method="post" action="/campaign/{{r.id}}/save"><input type="hidden" name="csrf" value="{{token}}"><button name="remove" value="{{1 if saved else 0}}">{{"관심 해제" if saved else "관심 저장"}}</button> <a href="/direct/saved">관심 공고 보기</a></form>{% endif %}<section><p>{{r.category}} · {{r.channel}} · {{r.region}}</p><p>모집 {{r.capacity}}명 · 신청 {{n}}명 · 원고료 {{r.reward}}원</p><p>최소 방문자 {{r.minimum}}명</p>{% if m %}<p>모집 {{m.opens}} ~ {{m.closes}}</p><p>제공 혜택: {{m.benefit}}</p><p>신청 조건: {{m.conditions}}</p><p style="white-space:pre-wrap">{{m.description}}</p>{% endif %}<p>{{"모집 중" if opened else "모집 종료 또는 예정"}}</p>{% if own %}<a class="btn" href="/campaign/{{r.id}}/edit">수정</a> <a class="btn" href="/campaign/{{r.id}}/applicants">신청자 관리</a> <a href="/match/{{r.id}}">리뷰어 추천</a><form method="post" action="/campaign/{{r.id}}/close">'+F+'<button>모집 마감</button></form>{% if u.plan!="FREE" %}<a href="/campaign/new?copy={{r.id}}">공고 복제</a> <form method="post" action="/campaign/templates">'+F+'<input type="hidden" name="cid" value="{{r.id}}"><input name="name" placeholder="템플릿 이름" required><button>템플릿 저장</button></form>{% endif %}{% elif u and u.role=="reviewer" %}{% if a and a.status!="cancelled" %}<p>신청 상태: {{labels.get(a.status,a.status)}}</p>{% if a.status=="applied" %}<form method="post" action="/campaign/{{r.id}}/cancel">'+F+'<button>신청 취소</button></form>{% elif a.status in ["selected","submitted"] %}<a class="btn" href="/campaign/{{r.id}}/review">리뷰 등록</a>{% endif %}{% elif opened %}<form method="post" action="/campaign/{{r.id}}/apply">'+F+'<textarea name="message" placeholder="신청 메시지"></textarea><button>체험단 신청</button></form>{% endif %}{% elif not u and opened %}<a class="btn" href="/login?next=/campaign/{{r.id}}&amp;role=reviewer">로그인 후 신청</a>{% endif %}</section>{% if opened %}<section class="d150-share" {% if own and request.args.get("created")=="1" %}data-created="1"{% endif %}><h2>{% if own and request.args.get("created")=="1" %}공고 등록 완료 · {% endif %}공고 공유</h2><input aria-label="공고 주소" readonly value="https://review-lab.onrender.com/campaign/{{r.id}}?src=share"><button type="button">링크 복사</button> <a href="/campaign/{{r.id}}/qr.svg" download>QR코드 다운로드</a><span role="status"></span></section>{% endif %}',u=u,r=r,m=m,own=own,a=a,n=n,saved=saved,seo153=growth153.campaign_meta(r,m) if s.campaign_open(r,m) else None,opened=s.campaign_open(r,m),labels={'applied':'신청','selected':'선정','submitted':'제출','rejected':'미선정','completed':'완료'})
+        return render('{% if opened and not own %}<span hidden data-visit153="/campaign/{{r.id}}/view" data-token="{{token}}"></span>{% endif %}<h1>{{r.title}}</h1>{% include "detail170.html" %}{% if own %}<a class="btn" href="/campaign/{{r.id}}/stats">모집 성과</a>{% elif u and u.role=="reviewer" and (opened or saved) %}<form method="post" action="/campaign/{{r.id}}/save"><input type="hidden" name="csrf" value="{{token}}"><button name="remove" value="{{1 if saved else 0}}">{{"관심 해제" if saved else "관심 저장"}}</button> <a href="/direct/saved">관심 공고 보기</a></form>{% endif %}<section><p>{{r.category}} · {{r.channel}} · {{r.region}}</p><p>모집 {{r.capacity}}명 · 신청 {{n}}명 · 원고료 {{r.reward}}원</p><p>최소 방문자 {{r.minimum}}명</p>{% if m %}<p>모집 {{m.opens}} ~ {{m.closes}}</p><p>제공 혜택: {{m.benefit}}</p><p>신청 조건: {{m.conditions}}</p><p style="white-space:pre-wrap">{{m.description}}</p>{% endif %}<p id="participate17">{{"모집 중" if opened else "모집 종료 또는 예정"}}</p>{% if own %}<a class="btn" href="/campaign/{{r.id}}/edit">수정</a> <a class="btn" href="/campaign/{{r.id}}/applicants">신청자 관리</a> <a href="/match/{{r.id}}">리뷰어 추천</a><form method="post" action="/campaign/{{r.id}}/close">'+F+'<button>모집 마감</button></form>{% if u.plan!="FREE" %}<a href="/campaign/new?copy={{r.id}}">공고 복제</a> <form method="post" action="/campaign/templates">'+F+'<input type="hidden" name="cid" value="{{r.id}}"><input name="name" placeholder="템플릿 이름" required><button>템플릿 저장</button></form>{% endif %}{% elif u and u.role=="reviewer" %}{% if a and a.status!="cancelled" %}<p>신청 상태: {{labels.get(a.status,a.status)}}</p>{% if a.status=="applied" %}<form method="post" action="/campaign/{{r.id}}/cancel">'+F+'<button>신청 취소</button></form>{% elif a.status in ["selected","submitted"] %}<a class="btn" href="/campaign/{{r.id}}/review">리뷰 등록</a>{% endif %}{% elif opened %}<form method="post" action="/campaign/{{r.id}}/apply">'+F+'<textarea name="message" placeholder="신청 메시지"></textarea><button>체험단 신청</button></form>{% endif %}{% elif not u and opened %}<a class="btn" href="/login?next=/campaign/{{r.id}}&amp;role=reviewer">로그인 후 신청</a>{% endif %}</section>{% if opened %}<section class="d150-share" {% if own and request.args.get("created")=="1" %}data-created="1"{% endif %}><h2>{% if own and request.args.get("created")=="1" %}공고 등록 완료 · {% endif %}공고 공유</h2><input aria-label="공고 주소" readonly value="https://review-lab.onrender.com/campaign/{{r.id}}?src=share"><button type="button">링크 복사</button> <a href="/campaign/{{r.id}}/qr.svg" download>QR코드 다운로드</a><span role="status"></span></section>{% endif %}',u=u,r=r,m=m,own=own,a=a,n=n,saved=saved,x=x,seo153=growth153.campaign_meta(r,m) if s.campaign_open(r,m) else None,opened=s.campaign_open(r,m),labels={'applied':'신청','selected':'선정','submitted':'제출','rejected':'미선정','completed':'완료'})
     app.view_functions['detail']=detail
     @app.post('/campaign/<int:cid>/close')
     def v05_close(cid):
@@ -263,7 +269,7 @@ def install(app,db,page,require,user,admin_allowed):
         return redirect('/campaign/'+str(cid))
     @app.post('/campaign/<int:cid>/apply')
     def v05_apply(cid):
-        u=require('reviewer');result=perform(lambda c:s.apply(c,u['id'],cid,text('message')))
+        u=require('reviewer');result=perform(lambda c:campaign170.apply(c,u['id'],cid,text('message')))
         return result if isinstance(result,tuple) else redirect('/campaign/'+str(cid))
     @app.post('/campaign/<int:cid>/cancel')
     def v05_cancel(cid):
@@ -289,7 +295,7 @@ def install(app,db,page,require,user,admin_allowed):
                 if isinstance(result,tuple):return result
             return redirect('/campaign/'+str(cid)+'/applicants')
         with db() as c:rows=c.execute('SELECT a.*,u.name FROM v05_applications a JOIN users u ON u.id=a.reviewer WHERE a.cid=? ORDER BY a.created DESC',(cid,)).fetchall()
-        return render('<h1>신청자 관리</h1><h2>{{r.title}}</h2><p><a href="/collaboration/applicants/{{r.id}}">신청자 자동 분류 (PRO 이상)</a> · <a href="/collaboration/jobs">캠페인 관리</a></p>{% for a in rows %}<section><h3><a href="/reviewer/{{a.reviewer}}">{{a.name}}</a></h3><p>{{a.message}} · {{labels.get(a.status,a.status)}}</p>{% if a.review_url %}<p><a href="{{a.review_url}}" rel="noopener noreferrer">{{a.review_title}}</a> · {{a.review_note}}</p>{% endif %}<form method="post">'+F+'<input type="hidden" name="reviewer" value="{{a.reviewer}}">{% if a.status in ["applied","selected","rejected"] %}<button name="status" value="selected">선정</button><button name="status" value="rejected">미선정</button>{% elif a.status=="submitted" %}<button name="status" value="completed">완료 확인</button>{% endif %}</form></section>{% else %}<section>신청자가 없습니다.</section>{% endfor %}',r=r,rows=rows,labels={'applied':'신청','selected':'선정','rejected':'미선정','cancelled':'취소','submitted':'리뷰 제출','completed':'완료'})
+        return render('<h1>신청자 관리</h1><a href="/terms/{{r.id}}">신청자 비교 및 조건 변경 이력</a><h2>{{r.title}}</h2><p><a href="/collaboration/applicants/{{r.id}}">신청자 자동 분류 (PRO 이상)</a> · <a href="/collaboration/jobs">캠페인 관리</a></p>{% for a in rows %}<section><h3><a href="/reviewer/{{a.reviewer}}">{{a.name}}</a></h3><p>{{a.message}} · {{labels.get(a.status,a.status)}}</p>{% if a.review_url %}<p><a href="{{a.review_url}}" rel="noopener noreferrer">{{a.review_title}}</a> · {{a.review_note}}</p>{% endif %}<form method="post">'+F+'<input type="hidden" name="reviewer" value="{{a.reviewer}}">{% if a.status in ["applied","selected","rejected"] %}<button name="status" value="selected">선정</button><button name="status" value="rejected">미선정</button>{% elif a.status=="submitted" %}<button name="status" value="completed">완료 확인</button>{% endif %}</form></section>{% else %}<section>신청자가 없습니다.</section>{% endfor %}',r=r,rows=rows,labels={'applied':'신청','selected':'선정','rejected':'미선정','cancelled':'취소','submitted':'리뷰 제출','completed':'완료'})
     @app.route('/campaign/<int:cid>/review',methods=['GET','POST'])
     def v05_review(cid):
         u=require('reviewer');uid=u['id']
@@ -314,7 +320,7 @@ def install(app,db,page,require,user,admin_allowed):
                 r,m=campaign_data(c,number('cid'))
                 if not r or r['owner']!=uid:abort(404)
                 if not policy.allowed(locked['plan'],'template',s.count(c,'SELECT COUNT(*) AS n FROM v05_templates WHERE uid=?',(uid,))):raise ValueError('템플릿 한도')
-                values=campaign_dict(r,m);values={k:values[k] for k in ['title','category','channel','region','minimum','reward','capacity','benefit','conditions','description'] if k in values}
+                values=dict(campaign_dict(r,m),extra170=campaign170.get(c,r["id"]));values={k:values[k] for k in ['title','category','channel','region','minimum','reward','capacity','benefit','conditions','description','extra170'] if k in values}
                 c.execute('INSERT INTO v05_templates(uid,name,payload) VALUES(?,?,?)',(uid,text('name',True,200),json.dumps(values,ensure_ascii=False)))
             result=perform(change);return result if isinstance(result,tuple) else redirect('/campaign/templates')
         with db() as c:rows=c.execute('SELECT * FROM v05_templates WHERE uid=? ORDER BY id DESC',(uid,)).fetchall()

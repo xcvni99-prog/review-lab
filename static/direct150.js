@@ -1,4 +1,20 @@
 (() => {
+  document.querySelectorAll('.copy17').forEach(b=>b.onclick=async()=>{
+    const field=b.previousElementSibling.querySelector('input,textarea');
+    try{await navigator.clipboard.writeText(field.value);b.textContent='복사 완료';}
+    catch{field.select();b.textContent='선택된 내용을 직접 복사하세요';}
+  });
+  const transfer=document.querySelector('#transfer17');
+  if(transfer) {
+    const input=transfer.form.elements.keywords;
+    const incoming=new URLSearchParams(location.hash.slice(1)).get('keyword');
+    if(incoming && incoming.length<=100 && !input.value) input.value=incoming;
+    transfer.onclick=()=>{
+      const word=input.value.split(',')[0].trim();
+      if(!word || word.length>100){input.focus();return;}
+      window.open('https://keyword-lab.onrender.com/#reviewKeyword='+encodeURIComponent(word),'_blank','noopener,noreferrer');
+    };
+  }
   const share = document.querySelector('.d150-share');
   if (share) {
     share.querySelector('button').onclick = async () => {
@@ -13,6 +29,13 @@
     };
   }
   const form = document.querySelector('#wizard150');
+  const mission=document.querySelector('#mission17');
+  if(mission) mission.onclick=()=>{
+    const f=mission.form.elements;
+    const topic=f.category.value;
+    const idea=/맛집|음식|카페/.test(topic)?'메뉴, 맛과 매장 분위기':/여행|숙박/.test(topic)?'동선, 시설과 예약 팁':/뷰티/.test(topic)?'사용 방법, 제형과 사용감':'체험 과정, 장단점과 활용 팁';
+    if(!f.mission.value || confirm('기존 미션을 교체할까요?')) f.mission.value='제공받은 혜택을 글 첫 부분에 밝히고 '+idea+'을 직접 촬영한 사진과 함께 솔직하게 소개해 주세요.';
+  };
   if (!form) return;
   const exhausted = form.dataset.quota === '0건';
   const guest = form.dataset.guest === '1';
@@ -40,12 +63,10 @@
   const heading = make('h2',''), preview = make('div','');
   heading.tabIndex = -1;
   preview.className = 'd150-preview';
-  const kind = make('select','');
-  for (const item of ['방문형','배송형','기자단','구매평','기타']) kind.add(new Option(item,item));
-  const type = make('label','체험 유형 · 소개 문구에 사용');
-  type.append(kind);
-  form.prepend(heading,type);
-  const submit = form.querySelector('button');
+  const kind=field('kind'), sets=[...form.querySelectorAll('.lab17')];
+  const extras=sets.flatMap(s=>[...s.querySelectorAll('[name]')]);
+  form.prepend(heading);
+  const submit=form.querySelector('button:not([type])');
   const val = k => field(k).value.trim();
   const generate = action('제목과 설명 자동 작성', () => {
     const title = '['+val('region')+'] '+val('category')+' '+val('channel')+' '+kind.value+' 체험단 '+val('capacity')+'명 모집';
@@ -62,7 +83,7 @@
   const prev = action('이전',()=>show(step-1));
   const next = action('다음',()=>{
     field('closes').min = val('opens');
-    if (groups[step].slice(1).every(k=>field(k).reportValidity())) show(step+1);
+    if (extras.filter(e=>!e.closest("fieldset").hidden).every(e=>e.reportValidity()) && groups[step].slice(1).every(k=>field(k).reportValidity())) show(step+1);
   });
   for (const k of ['title','region','benefit','conditions','description'])
     field(k).maxLength = {title:200,region:100,description:8000}[k] || 2000;
@@ -71,7 +92,7 @@
   const join = action('광고주 가입 후 등록',()=>resume('register'));
   function resume(path) {
     try {
-      sessionStorage.setItem(key,JSON.stringify({until:Date.now()+1800000,kind:kind.value,
+      sessionStorage.setItem(key,JSON.stringify({until:Date.now()+1800000,kind:kind.value,extra:extras.map(e=>e.type==="checkbox"?e.checked:e.value),
         values:Object.fromEntries(names.map(k=>[k,val(k)]))}));
     } catch {
       status.textContent = '임시 저장이 차단되어 이동하지 않았습니다. 브라우저 저장 권한을 확인하세요.';
@@ -85,7 +106,7 @@
   function show(index) {
     step = index;
     heading.textContent = (index+1)+' / 4　'+groups[index][0];
-    type.hidden = index!==0;
+    sets.forEach(s=>s.hidden=Number(s.dataset.step)!==index);
     for (const k of names) field(k).parentElement.hidden = !groups[index].includes(k);
     generate.hidden = index!==2;
     prev.hidden = index===0;
@@ -96,7 +117,7 @@
     if (index===3) preview.replaceChildren(make('h3',val('title')),make('p',[val('category'),val('channel'),val('region')].join(' · ')),
       make('p','모집 '+val('capacity')+'명 · 원고료 '+Number(val('reward')).toLocaleString('ko-KR')+'원 · 최소 방문자 '+val('minimum')+'명'),
       make('p',val('opens')+' ~ '+val('closes')),make('p','혜택 · '+(val('benefit')||'미입력')),
-      make('p','신청 조건 · '+(val('conditions')||'미입력')),make('p',val('description')));
+      make('p','신청 조건 · '+(val('conditions')||'미입력')),make('p',val('description')),make('p',extras.filter(e=>e.value&&(e.type!=='checkbox'||e.checked)).map(e=>e.tagName==='SELECT'?e.selectedOptions[0].text:e.value).join(' · ')));
     if (document.activeElement !== document.body) heading.focus();
   }
   form.addEventListener('submit',e=>{
@@ -112,6 +133,7 @@
       if (!draft || draft.until<Date.now()) throw Error();
       for (const k of names) field(k).value = draft.values[k];
       kind.value = draft.kind;
+      extras.forEach((e,i)=>{if(draft.extra) e[e.type==="checkbox"?"checked":"value"]=draft.extra[i];});
       if (form.checkValidity()) start = 3;
       status.textContent = '임시 작성한 내용을 확인한 뒤 등록하세요.';
     } catch {status.textContent = '같은 탭에서 복원할 수 있는 초안이 없습니다.';}

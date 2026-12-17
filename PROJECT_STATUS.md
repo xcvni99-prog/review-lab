@@ -103,3 +103,13 @@ V1.5.2에서 광고주 본인 공고의 모집 성과와 유입 경로, 리뷰�
 ## V1.6.0 블로그 이웃 초대 · 2026-12-17
 
 이웃 신규 가입 이벤트 NEIGHBOR. 최초 설치부터 30일간 리뷰어·광고주 합산 50계정에 각각 PREMIUM 30일·60일 및 가입 기념 배지 제공. /register?invite=NEIGHBOR, /my/event, /admin/events. 코드 기반으로 네이버 이웃 여부는 인증하지 않는다.
+
+## 2026-12-17 · V1.7.0~1.7.4 검증 브랜치
+- V1.7.0 공고 유형·복수 채널·일정·미션·금액과 공개 HTTPS 이미지(최대 4장), 홈 검색, 직접 모집 카드와 상세. campaign170.py, v05_routes.py, direct150.py, 관련 템플릿 및 정적 파일.
+- V1.7.1 /direct 신청순·24시간 신청순·최소 방문자 없는 모집. /discover 저장 시점 이후 새 공고 알림(최근 일치 30건), 4건 비교와 최초 대비 증감. v130_store.py, workspace17.py.
+- V1.7.2 /activity 월간 마감 달력, 완료 단계, 최초 제출 준수율, 외부 개인 기록. 수동 정산은 결제와 무관.
+- V1.7.3 /terms/<cid> 신청자 비교와 신청 당시 조건, /schedule/<jid> 일정 변경·연장 협의 및 기존 신고 연결. v05_store.py, v06_store.py, v06_routes.py. 사업자/SNS 인증은 검증 수단·동의·보유 기간이 정해지기 전까지 증빙을 받거나 인증 표시하지 않는다.
+- V1.7.4 /friends 개인 초대장, 제3자와 직접 모집 제출·완료 후 추가 배너 최대 3종. 금전·멤버십 보상 없음. 키워드 설계소 PR #5와 명시적 키워드 전달. 자동 분석 없음.
+- app.py와 templates/workspace17.html에서 연결. 기존 구독, 권한, 결제, 환경변수 및 의존성 유지. 앱 시작 시 v170_details, v171_pref, v171_compare, v172_track, v173_terms, v173_request, v174_links, v174_refs만 추가 생성. 기존 자료 추정·소급 변환 없음.
+- tests/test_workspace17.py 신규 4건. 격리 SQLite 1차 실행 중 협업·알림 단독 초기화에서 v173_terms 및 v171_pref 누락 확인 후 공통 초기화로 이동. 2차 실행 시 세션 없는 홈 렌더링 5건 실패를 확인해 전달된 회원 정보로 분기. v06_store 31건 통과. Edge 1366/390/320, 문법, Ruff, pip check, node --check 통과. 전체 재실행과 PostgreSQL은 최종 실행 기록 및 GitHub Actions에서 확인.
+- 신규 설치 절차 없음. 검증 브랜치 CI 성공 후 PR 병합 및 Render 자동 배포. 배포 후 /direct의 유형 선택, /campaign/start의 미션, 홈 검색, Render live SHA를 대조한다.

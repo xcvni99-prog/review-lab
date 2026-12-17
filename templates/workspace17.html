@@ -1,0 +1,49 @@
+{% macro csrf17() %}<input type="hidden" name="csrf" value="{{token}}">{% endmacro %}
+<div class="chips17"><a href="/discover">맞춤·비교</a><a href="/activity">활동 달력</a><a href="/friends">친구 초대</a><a href="/collaboration/jobs">협업 관리</a></div>
+{% if tab17=="discover" %}
+<h1>나의 공고 비교함</h1>
+<section>{% if request.args.get('full') %}<p>최대 4건입니다. 기존 공고를 빼고 추가해 주세요.</p>{% endif %}
+<p><a href="/direct">직접 모집</a>과 <a href="/external">외부 공고</a>에서 최대 4건을 담아 보세요. 외부 수치는 최종 수집 기준입니다.</p>
+{% if compared %}<div class="scroll17"><table><thead><tr>{% for h in ['공고','제공 내용','원고료(원)','채널','마감','신청/모집','경쟁률','담은 날 대비 신청 증감','관리'] %}<th>{{h}}</th>{% endfor %}</tr></thead>
+<tbody>{% for i,r in compared %}<tr>{% if r %}<td>{{r.source}}<br><a href="{{r.url}}" rel="noreferrer">{{r.title}}</a></td><td>{{r.benefit or '—'}}</td><td>{{r.fee if r.fee is not none else '—'}}</td><td>{{r.channel or '—'}}</td><td>{{r.deadline or '—'}}</td><td>{{r.applicants if r.applicants is not none else '—'}} / {{r.capacity or '—'}}</td><td>{{'%.2f:1'|format(r.applicants/r.capacity) if r.capacity and r.applicants is not none else '—'}}</td><td>{{i.started}} · {{'%+d'|format(r.applicants-i.initial_count) if r.applicants is not none and i.initial_count is not none else '—'}}</td>{% else %}<td colspan="8">공개 종료</td>{% endif %}<td><form method="post">{{csrf17()}}<button name="remove" value="{{i.ref}}">빼기</button></form></td></tr>{% endfor %}</tbody></table></div>{% endif %}</section>
+<section><h2>우리 동네 맞춤 모집</h2><p>지역과 분야에 모두 맞는 최근 30건을 표시합니다. 저장 후 새로 등록되는 공고는 사이트 알림에 표시됩니다. 둘 다 비우고 저장하면 해제됩니다.</p>
+<form method="post">{{csrf17()}}<label>지역<input name="area" maxlength="60" value="{{pref.area if pref else u.region or ''}}"></label><label>분야<input name="topic" maxlength="60" value="{{pref.topic if pref else u.category or ''}}"></label><button>맞춤 알림 저장</button></form>
+{% for r in rows %}<p><a href="/campaign/{{r.id}}">{{r.title}}</a> · {{r.region}} · {{r.category}}{% if u.role=="reviewer" %} · 방문자 {{'조건 충족' if (u.visitors or 0)>=(r.minimum or 0) else '조건 미달'}} · 기본 채널 {{'일치' if u.channel and u.channel in (r.channels or r.channel or '').split('|') else '확인 필요'}} · 복수 채널 조건은 상세 참고{% endif %}</p>{% else %}<p>표시할 맞춤 모집이 없습니다.</p>{% endfor %}</section>
+{% elif tab17=="activity" %}
+<h1>활동 달력</h1>
+<section><h2>{{'숙련' if done>=10 else '성장' if done>=3 else '첫걸음'}} · 협업 완료 {{done}}건</h2>
+<p>성장 3건 · 숙련 10건 · 개인 기록용</p><p>기한 준수율 {{ ('%.0f%%'|format(timely*100/rated)) if rated else '집계 전' }} · {{timely}} / {{rated}}건 (기한과 최초 제출일이 있는 완료 협업)</p>
+<form><input type="month" name="month" value="{{month}}" aria-label="활동 월"><button>월간 보고서 보기</button></form>
+<p>{{month}} 마감 기준 · 설계소 {{totals[0]}}건 중 완료 {{totals[1]}}건 · 외부 {{totals[2]}}건 · 외부 선정 이후 미정산 입력액 {{'{:,}'.format(totals[3])}}원</p>
+<div class="calendar17">{% for name in '월화수목금토일' %}<b>{{name}}</b>{% endfor %}{% for week in weeks %}{% for d in week %}<div>{% if d %}{{d}}{% if d in events %}<br><a href="#day{{d}}">{{events[d]|length}}건</a>{% endif %}{% endif %}</div>{% endfor %}{% endfor %}</div>
+{% for day,names in events|dictsort %}<p id="day{{day}}">{{day}}일 · {{names|join(' / ')}}</p>{% endfor %}</section>
+<section><h2>설계소 협업 이력</h2>{% for j in history %}<p><a href="/collaboration/jobs/{{j.id}}">{{j.title}}</a> · {{j.due or '기한 미정'}} · {{ {'working':'진행','submitted':'검토','revision':'수정','completed':'완료','cancelled':'취소'}.get(j.status,j.status) }} · <a href="/schedule/{{j.id}}">일정 협의·신고</a>{% if j.cid %} · <a href="/terms/{{j.cid}}">신청 조건</a>{% endif %}{% if u.id==j.advertiser and j.status=='completed' %} · <a href="/collaboration/offer/{{j.reviewer}}">다시 제안</a>{% endif %}</p>{% else %}협업 이력이 없습니다.{% endfor %}</section>
+<h2>외부 활동 · 개인 기록</h2><p><a href="/external">외부 공고에서 담기</a> · 신청이나 송금은 처리되지 않습니다. 원고료는 최초 수집값을 확인 후 수정하세요.</p>
+{% for i,r in tracked %}<section><form method="post">{{csrf17()}}<input type="hidden" name="url" value="{{i.url}}">{% if r %}<a href="{{r.url}}" rel="noreferrer">{{r.title}}</a>
+<label>상태<select name="state">{% for st in states %}<option {% if st==i.state %}selected{% endif %}>{{st}}</option>{% endfor %}</select></label><label>리뷰 마감<input type="date" name="due" value="{{i.due}}"></label><label>원고료(원)<input type="number" min="0" max="2147483647" name="fee" value="{{i.fee if i.fee is not none else ''}}"></label><label><input style="width:auto" type="checkbox" name="paid" {% if i.paid %}checked{% endif %}>정산 완료</label><button>저장</button>{% else %}공개 종료{% endif %} <button name="remove" value="1">기록 삭제</button></form></section>{% endfor %}
+{% elif tab17=='terms' %}
+<h1>신청 조건 및 변경 이력</h1>
+{% if owner %}<section class="scroll17"><h2>신청자 비교</h2><table><tr><th>신청자</th><th>분야</th><th>지역</th><th>채널</th><th>방문자</th><th>신청 당시 조건</th></tr>
+{% for p in people %}<tr><td>{{p.name}} · #{{p.reviewer}}</td>{% if p.public %}<td>{{p.category}}</td><td>{{p.region}}</td><td>{{p.channel}}</td><td>{{p.visitors}}</td>{% else %}<td colspan="4">프로필 비공개</td>{% endif %}<td>{% for snap,data in records if snap.reviewer==p.reviewer %}<a href="#snap{{p.reviewer}}-{{snap.revision}}">{{snap.revision}}판 </a>{% else %}기록 없음{% endfor %}</td></tr>{% endfor %}</table></section>{% endif %}
+<section class="info17"><p>기록 기능 도입 이후 저장한 내용만 표시합니다. 같은 조건으로 다시 신청하면 최초 기록을 유지합니다.</p>
+{% for r,d in records %}<details id="snap{{r.reviewer}}-{{r.revision}}"><summary>{{r.recorded[:16]|replace('T',' ')}} · {{'신청 #'~r.reviewer if r.reviewer else '공고'}} · {{r.revision}}판</summary>
+{% for k,label in labels.items() if d.get(k) or d.get(k)==0 %}<p>{{label}} · {{d[k]|join(' / ') if k in ['images','channels'] else d[k]}}</p>{% endfor %}</details>{% endfor %}</section>
+{% elif tab17=='schedule' %}
+<h1>일정 협의</h1><section><a href="/collaboration/jobs/{{j.id}}">{{j.title}}</a><p>현재 제출 기한 · {{j.due or '미정'}}</p>
+{% if item %}<p>제안일 {{item.due}} · {{'기한 변경으로 만료' if item.status=='대기' and item.prior!=j.due else item.status}}</p>{% endif %}
+{% if j.status in ('working','revision') %}<form method="post">{{csrf17()}}
+{% if item and item.status=='대기' and item.prior==j.due %}<input type="hidden" name="due" value="{{item.due}}">{% if item.sender==uid %}<button name="action" value="withdraw">제안 철회</button>{% else %}<button name="action" value="accept">수락</button><button name="action" value="reject">거절</button>{% endif %}
+{% else %}<label>희망 제출일<input name="due" type="date" required min="{{today}}"></label><button name="action" value="propose">일정 변경·연장 제안</button>{% endif %}</form>{% endif %}
+<p>분쟁 접수 시 협업 번호 {{j.id}}와 사실관계를 적어 주세요. 민감정보는 제외하세요.</p><a href="/reports?target={{target}}">상대방 신고·처리 결과 확인</a></section>
+{% elif tab17=='friends' %}
+<h1>친구 초대</h1>
+<section><p>가입 {{stats.total}}명 · 활동 확인 {{stats.earned or 0}} / 3명</p>
+<p>초대받은 회원이 초대자 외 다른 회원과 설계소 직접 모집 리뷰 제출과 완료 처리를 마치면 초대자에게 블로그 배너 디자인을 한 가지씩 추가로 제공합니다. 최대 3종이며 가입만으로 지급하지 않습니다.</p>
+<form method="post">{{csrf17()}}{% if url %}<button name="claim">완료 활동 1건 확인·배너 받기</button>{% else %}<button>내 초대 링크 만들기</button>{% endif %}</form></section>
+{% if url %}<section><h2>초대 링크와 블로그 위젯</h2><p>공개 전에 초대 혜택이 있음을 알려 주세요. HTML을 지원하지 않는 편집기에서는 주소만 복사해 주세요.</p>
+<label>가입 주소<input readonly value="{{url}}"></label><button type="button" class="copy17">주소 복사</button>
+{% for bg,fg,text in [('#ede7ff','#412879','체험단 설계소에서 함께해요'),('#22344c','#ffffff','우리 동네 체험단 찾기'),('#d1f6ed','#144534','블로그 체험단 시작하기'),('#ffe4cc','#583219','우리 가게 리뷰어 모집하기')][:1+(stats.earned or 0)] %}
+{% set widget %}<a href="{{url}}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:{{bg}};color:{{fg}};padding:14px;border-radius:12px">{{text}} →</a>{% endset %}
+<p>{{widget}}</p><label>배너 HTML<textarea readonly>{{widget|forceescape}}</textarea></label><button type="button" class="copy17">배너 복사</button>
+{% endfor %}</section>{% endif %}
+{% endif %}
