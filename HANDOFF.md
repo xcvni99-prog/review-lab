@@ -55,3 +55,7 @@ v145-collection-validation, 기준 770739b. 2026-12-17 로컬 SQLite 501 passed 
 ## V1.4.6 서울오빠 지원 종료 · 2026-12-17
 
 서울오빠 수집 재시도는 종료한다. 격리 SQLite 첫 실행 499 성공, 관리자 테스트용 테이블의 source 열 누락으로 2 실패. 테스트 테이블 보완 후 관련 29건 성공. 문법·Ruff·pip check 및 Edge 390/768/1440/1920px에서 선택지 9곳과 가로 넘침 없음 확인. 병합 전 전체 재검증과 Actions 확인 필요. 배포 후 /external 선택 목록과 이전 필터 안내를 확인한다.
+
+## V1.5.0 직접 모집 활성화 · 2026-12-17
+
+기존 Render 자동 배포 사용. /direct, /campaign/start, /external, /static/direct150.js 확인. 공개 주소는 review-lab.onrender.com 기준. 비회원 초안은 로그인 또는 가입 버튼을 누를 때 같은 탭의 sessionStorage에 저장하며 30분 내 복원 후 제거한다. 격리 테스트 3건, Edge 390/768/1440/1920에서 작성·미리보기·초안 복원 및 가로 너비 확인. 최종 격리 SQLite 504건 통과, 문법·Ruff·pip check 통과. CI는 병합 전 확인한다. 운영에서 시험 공고나 회원을 생성하지 않는다.
