@@ -84,7 +84,7 @@ def stats(c,uid):
 
 def performance(c,uid,rows):
     """Derived metrics from internal campaign records and known counts only."""
-    u=s.one(c,'SELECT role,plan FROM users WHERE id=?',(uid,));role=u['role'];plan=u['plan']
+    u=s.promo160.member(c,s.one(c,'SELECT id,role,plan FROM users WHERE id=?',(uid,)));role=u['role'];plan=u['plan']
     done=[r for r in rows if r['status']=='completed'];total=len(rows); result={'total':total,'done':len(done),'completion':round(100*len(done)/total,1) if total else None}
     if not p.paid(plan):return result
     by_month={}

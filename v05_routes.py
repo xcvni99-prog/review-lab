@@ -9,6 +9,7 @@ import v05_policy as policy
 import v05_store as s
 import payment_checkout as checkout
 import growth153
+import promo160
 import direct150
 import v111_ads
 import v12_accounts as accounts
@@ -128,15 +129,16 @@ def install(app,db,page,require,user,admin_allowed):
         with db() as c:
             r=s.one(c,"SELECT * FROM users WHERE id=? AND role='reviewer'",(uid,))
             if not r or (not r['public'] and (not viewer or viewer['id']!=uid)):abort(404)
+            r=promo160.member(c,r)
             p,links=profile_data(c,uid)
             can=bool(viewer and policy.can_view_portfolio(viewer['role'],viewer['plan'],viewer['id'],uid))
             rows=c.execute('SELECT * FROM v05_portfolio WHERE uid=? ORDER BY id DESC',(uid,)).fetchall() if can else []
-        return render('''<section style="background:#fadde5"><small>리뷰어 프로필</small><h1>{{r.name}}</h1><p>{{r.region}} · {{topics|join(" · ")}}</p></section>{% if request.path.startswith("/reviewer/") %}<p><a class="btn light" href="/collaboration/offer/{{r.id}}">협업 제안</a></p>{% endif %}<section><b>{{r.plan}}</b><p>{{p.bio if p else ''}}</p><p>{{r.region}} · {{topics|join(' · ')}}</p>{% for l in links %}<p><a href="{{l.url}}" target="_blank" rel="noopener noreferrer">{{l.channel}} 바로가기</a> · {{l.followers}}명 (자기 신고)</p>{% endfor %}</section><section><h2>포트폴리오</h2>{% if can %}{% for item in rows %}<p><a href="{{item.url}}" target="_blank" rel="noopener noreferrer">{{item.title}}</a> · {{item.kind}} · {{item.description}}</p>{% else %}등록된 작업물이 없습니다.{% endfor %}{% else %}<p>PRO 이상 광고주만 열람할 수 있습니다.</p><a href="/plans">요금제 보기</a>{% endif %}</section>''',r=r,p=p,links=links,rows=rows,can=can,topics=s.categories(p['categories']) if p else [r['category']])
+        return render('''<section style="background:#fadde5"><small>리뷰어 프로필</small><h1>{{r.name}}</h1>{% if r.event_badge|default("") %}<small>✦ 얼리버드 · 가입 기념</small>{% endif %}<p>{{r.region}} · {{topics|join(" · ")}}</p></section>{% if request.path.startswith("/reviewer/") %}<p><a class="btn light" href="/collaboration/offer/{{r.id}}">협업 제안</a></p>{% endif %}<section><b>{{r.plan}}</b><p>{{p.bio if p else ''}}</p><p>{{r.region}} · {{topics|join(' · ')}}</p>{% for l in links %}<p><a href="{{l.url}}" target="_blank" rel="noopener noreferrer">{{l.channel}} 바로가기</a> · {{l.followers}}명 (자기 신고)</p>{% endfor %}</section><section><h2>포트폴리오</h2>{% if can %}{% for item in rows %}<p><a href="{{item.url}}" target="_blank" rel="noopener noreferrer">{{item.title}}</a> · {{item.kind}} · {{item.description}}</p>{% else %}등록된 작업물이 없습니다.{% endfor %}{% else %}<p>PRO 이상 광고주만 열람할 수 있습니다.</p><a href="/plans">요금제 보기</a>{% endif %}</section>''',r=r,p=p,links=links,rows=rows,can=can,topics=s.categories(p['categories']) if p else [r['category']])
     def reviewers():
         u=user();saved=request.args.get('saved')=='1';cat=request.args.get('category','');q=request.args.get('q','').strip().lower();sort=request.args.get('sort','recent')
         if saved:require('advertiser')
         with db() as c:
-            rows=c.execute("SELECT u.id,u.name,u.plan,u.category,u.region,p.categories,p.bio FROM users u LEFT JOIN v05_profiles p ON p.uid=u.id WHERE u.role='reviewer' AND u.public=1 ORDER BY u.id DESC").fetchall()
+            rows=c.execute("SELECT u.id,u.name,CASE WHEN g.plan='PREMIUM' OR u.plan='FREE' THEN COALESCE(g.plan,u.plan) ELSE u.plan END AS plan,u.category,u.region,p.categories,p.bio FROM users u LEFT JOIN v160_grants g ON g.uid=u.id AND g.expires>? LEFT JOIN v05_profiles p ON p.uid=u.id WHERE u.role='reviewer' AND u.public=1 ORDER BY u.id DESC",(promo160.now(),)).fetchall()
             fav=c.execute('SELECT reviewer,created FROM v05_favorite_reviewers WHERE uid=?',(u['id'] if u else 0,)).fetchall();fav={x['reviewer']:x['created'] for x in fav}
             ads=s.visible_ads(c,'reviewer',cat) if not saved and cat in policy.CATEGORIES else []
             for ad in ads:c.execute('UPDATE v05_ads SET impressions=impressions+1 WHERE id=?',(ad['id'],))
@@ -153,7 +155,7 @@ def install(app,db,page,require,user,admin_allowed):
         if request.path=='/reviewers':return reviewers()
         u=user();cat=request.args.get('category','')
         with db() as c:
-            rows=c.execute("SELECT u.id,u.name,u.plan,u.category,p.categories,p.business FROM users u LEFT JOIN v05_profiles p ON p.uid=u.id WHERE u.role='advertiser' AND u.public=1 ORDER BY u.id DESC").fetchall()
+            rows=c.execute("SELECT u.id,u.name,CASE WHEN g.plan='PREMIUM' OR u.plan='FREE' THEN COALESCE(g.plan,u.plan) ELSE u.plan END AS plan,u.category,p.categories,p.business FROM users u LEFT JOIN v160_grants g ON g.uid=u.id AND g.expires>? LEFT JOIN v05_profiles p ON p.uid=u.id WHERE u.role='advertiser' AND u.public=1 ORDER BY u.id DESC",(promo160.now(),)).fetchall()
             ads=s.visible_ads(c,'advertiser',cat) if cat in policy.CATEGORIES else []
             for a in ads:c.execute('UPDATE v05_ads SET impressions=impressions+1 WHERE id=?',(a['id'],))
             ads=content130.enrich_ads(c,ads)
@@ -165,10 +167,11 @@ def install(app,db,page,require,user,admin_allowed):
         with db() as c:
             r=s.one(c,"SELECT * FROM users WHERE id=? AND role='advertiser' AND public=1",(uid,));p,links=profile_data(c,uid)
             if not r:abort(404)
+            r=promo160.member(c,r)
             rows=c.execute('SELECT c.*,m.status,m.opens,m.closes FROM campaigns c LEFT JOIN v05_campaigns m ON m.cid=c.id WHERE c.owner=? ORDER BY c.id DESC',(uid,)).fetchall()
             rows=[x for x in rows if not x['status'] or (x['status']=='open' and x['opens']<=s.today()<=x['closes'])]
             brands=c.execute('SELECT name,description FROM v05_brands WHERE uid=? ORDER BY id DESC',(uid,)).fetchall()
-        return render('''<h1>{{r.name}}</h1><p><a class="btn light" href="/collaboration/offer/{{r.id}}">협업 제안</a></p><section><p>{{p.business if p else ''}}</p><p>{{p.bio if p else ''}}</p>{% if p and p.website %}<a href="{{p.website}}" rel="noopener noreferrer">업체 홈페이지</a>{% endif %}</section><section><h2>브랜드</h2>{% for b in brands %}<p>{{b.name}} · {{b.description}}</p>{% else %}등록 브랜드가 없습니다.{% endfor %}</section><section><h2>모집 공고</h2>{% for x in rows %}<p><a href="/campaign/{{x.id}}">{{x.title}}</a></p>{% endfor %}</section>''',r=r,p=p,rows=rows,brands=brands)
+        return render('''<h1>{{r.name}}</h1>{% if r.event_badge|default("") %}<small>✦ 얼리버드 · 가입 기념</small>{% endif %}<p><a class="btn light" href="/collaboration/offer/{{r.id}}">협업 제안</a></p><section><p>{{p.business if p else ''}}</p><p>{{p.bio if p else ''}}</p>{% if p and p.website %}<a href="{{p.website}}" rel="noopener noreferrer">업체 홈페이지</a>{% endif %}</section><section><h2>브랜드</h2>{% for b in brands %}<p>{{b.name}} · {{b.description}}</p>{% else %}등록 브랜드가 없습니다.{% endfor %}</section><section><h2>모집 공고</h2>{% for x in rows %}<p><a href="/campaign/{{x.id}}">{{x.title}}</a></p>{% endfor %}</section>''',r=r,p=p,rows=rows,brands=brands)
     @app.post('/reviewers/favorite')
     def v05_favorite():
         u=require('advertiser');result=perform(lambda c:s.save_favorite(c,u['id'],number('reviewer'),request.form.get('remove')=='1'))
@@ -178,7 +181,7 @@ def install(app,db,page,require,user,admin_allowed):
         u=require('advertiser');uid=u['id']
         if request.method=='POST':
             def change(c):
-                locked=s.lock_user(c,uid)
+                locked=s.lock_member(c,uid)
                 if request.form.get('action')=='delete':c.execute('DELETE FROM v05_brands WHERE id=? AND uid=?',(number('id'),uid));return
                 if request.form.get('action')=='edit':c.execute('UPDATE v05_brands SET name=?,description=? WHERE id=? AND uid=?',(text('name',True,200),text('description'),number('id'),uid));return
                 if not policy.allowed(locked['plan'],'brand',s.count(c,'SELECT COUNT(*) AS n FROM v05_brands WHERE uid=?',(uid,))):raise ValueError('브랜드 등록 한도')
@@ -231,7 +234,7 @@ def install(app,db,page,require,user,admin_allowed):
         if request.method=='POST':
             values,meta=campaign_values()
             def edit(c):
-                locked=s.lock_user(c,uid);c.execute('UPDATE campaigns SET id=id WHERE id=?',(cid,))
+                locked=s.lock_member(c,uid);c.execute('UPDATE campaigns SET id=id WHERE id=?',(cid,))
                 if values[-1]<1 or values[-1]<s.count(c,"SELECT COUNT(*) AS n FROM v05_applications WHERE cid=? AND status IN ('selected','submitted','completed')",(cid,)):raise ValueError('선정 인원보다 적게 변경할 수 없습니다.')
                 if meta[0]>s.today() and not policy.paid(locked['plan']):raise ValueError('예약 등록은 PRO 이상')
                 c.execute('UPDATE campaigns SET title=?,category=?,channel=?,region=?,minimum=?,reward=?,capacity=? WHERE id=? AND owner=?',(*values,cid,uid))
@@ -306,7 +309,7 @@ def install(app,db,page,require,user,admin_allowed):
         if not policy.paid(u['plan']):return render('<h1>공고 템플릿</h1><section>PRO 이상 회원 전용입니다. <a href="/plans">요금제</a></section>'),403
         if request.method=='POST':
             def change(c):
-                locked=s.lock_user(c,uid)
+                locked=s.lock_member(c,uid)
                 if request.form.get('action')=='delete':c.execute('DELETE FROM v05_templates WHERE id=? AND uid=?',(number('id'),uid));return
                 r,m=campaign_data(c,number('cid'))
                 if not r or r['owner']!=uid:abort(404)
