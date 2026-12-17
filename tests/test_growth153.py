@@ -52,7 +52,8 @@ def test_public_search_metadata(service):
     a,path = setup_campaign(service)
     c = service.app.test_client()
     body = html(c,path+'?src=share')
-    assert '<title>서울 &amp; 뷰티 &lt;모집&gt;' in body
+    assert '<title>체험단 설계소 | 서울 &amp; 뷰티 &lt;모집&gt;</title>' in body
+    assert 'property="og:title" content="서울 &amp; 뷰티 &lt;모집&gt; | 체험단 설계소"' in body
     assert 'rel="canonical" href="'+BASE+path+'"' in body
     assert 'og:image' in body and 'data-visit153' in body
     assert BASE+'/sitemap.xml' in html(c,'/robots.txt')

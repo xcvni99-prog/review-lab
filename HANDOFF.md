@@ -67,3 +67,7 @@ v145-collection-validation, 기준 770739b. 2026-12-17 로컬 SQLite 501 passed 
 ## V1.5.4 설계소 간 바로가기 · 2026-12-17
 
 SQLite 508건, Ruff·문법·pip check 통과. Edge 320~1920px 8개 너비에서 홈과 캠페인 관리 헤더 정렬과 링크 확인. 관리자 경로는 제외. 배포 후 양방향 새 탭 이동 확인. 구분값은 통계 저장 기능을 포함하지 않는다.
+
+## V1.5.5 브라우저 브랜드 표시 · 2026-12-17
+
+기존 Render 자동 배포 사용. /favicon.ico 및 /favicon.ico?v=155, /manifest.webmanifest와 홈·직접 모집·외부 검색 제목 확인. 격리 Edge 390·1366px에서 12개 화면별 브랜드 제목·자매 사이트 링크와 아이콘 7종 디코딩 확인. 문법·Ruff·pip check 통과. iOS·Android 실기기 홈 화면은 미검증. 신규 의존성·DB·환경 설정 변경 없음.
