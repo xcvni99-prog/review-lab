@@ -1,0 +1,30 @@
+{% if full or items %}
+<section class="d150">
+  <div class="d150-row"><h2>설계소 직접 모집</h2>
+    {% if not full %}<a href="{{more}}">전체 보기 →</a>{% endif %}
+  </div>
+  {% if full %}
+  <form class="d150-row" action="/direct">
+    <input name="q" aria-label="공고 검색" placeholder="지역, 분야 또는 공고명" value="{{q}}" maxlength="100">
+    <button>검색</button><a href="/direct">초기화</a>
+  </form>
+  <a href="/campaign/start">광고주 무료 공고 등록 →</a>
+  {% endif %}
+  <div class="d150-grid">
+  {% for r in items %}
+    <a class="d150-card" href="/campaign/{{r.id}}">
+      <div><b>직접 모집</b>{% if recent(r) %} <b>신규 모집</b>{% endif %} {% if r.reward %}<b>원고료 지급</b>{% endif %}
+      {% if not r.minimum %}<b>방문자 제한 없음</b>{% endif %}
+      {% if r.closes and r.closes<=soon %}<b>마감 임박</b>{% endif %}</div>
+      <strong>{{r.title}}</strong>
+      <span>{{r.region}} · {{r.channel}} · {{r.capacity}}명</span>
+      {% if r.benefit %}<span>{{r.benefit|truncate(72)}}</span>{% endif %}
+      {% if r.reward %}<span>원고료 {{'{:,}'.format(r.reward)}}원</span>{% endif %}
+      <footer>{% if r.closes %}{{r.closes}} 마감{% endif %}　신청 안내 →</footer>
+    </a>
+  {% else %}<p>조건에 맞는 모집 공고가 없습니다.</p>{% endfor %}
+  </div>
+  {% if full %}{% if prev_page %}<a href="{{prev_page}}">← 이전</a>{% endif %}
+  {% if next_page %}<a href="{{next_page}}">다음 →</a>{% endif %}{% endif %}
+</section>
+{% endif %}
