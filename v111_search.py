@@ -62,3 +62,32 @@ def load(c,uid,name):
 def delete(c,uid,name):
     lock_user(c,uid)
     c.execute('DELETE FROM v111_saved_searches WHERE uid=? AND name=?',(uid,name))
+
+
+def chips(filters):
+    labels={'q':'검색어','source':'플랫폼','region':'지역','district':'시군구','channel':'채널','kind':'체험 형태',
+            'include':'포함','exclude':'제외','fee_min':'최소 원고료','fee_max':'최대 원고료','capacity_min':'최소 모집',
+            'applicants_max':'최대 신청','deadline_days':'마감까지','ratio_max':'최대 경쟁률',
+            'paid_only':'원고료 있음','under_only':'모집 미달','known_ratio':'경쟁률 확인 가능'}
+    result=[]
+    for key,label in labels.items():
+        value=filters[key]
+        if not value:
+            continue
+        reduced=dict(filters)
+        reduced.pop(key)
+        reduced.pop('page',None)
+        if key=='region':
+            reduced.pop('district',None)
+        if key not in FLAGS:
+            suffix={'fee_min':'원','fee_max':'원','deadline_days':'일 이내','ratio_max':':1','capacity_min':'명','applicants_max':'명'}.get(key,'')
+            label+=' '+(format(int(value),',') if key in NUMBERS else value)+suffix
+        result.append((label,search_url(reduced)))
+    for key,names in [('tab',{'new':'신규 24시간','closing':'마감 임박 3일','under':'모집 미달','paid':'원고료 공고','saved':'관심 공고'}),
+                      ('status',{'expired':'모집 종료','all':'전체 상태'})]:
+        if filters[key] in names:
+            reduced={k:v for k,v in filters.items() if k not in (key,'page')}
+            if key=='tab':
+                reduced.pop('status',None)
+            result.append((names[filters[key]],search_url(reduced)))
+    return result

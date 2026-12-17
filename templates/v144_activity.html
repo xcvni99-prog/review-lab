@@ -1,0 +1,21 @@
+<h1>내 커뮤니티 활동</h1>
+<div class="grid rl-totals">{% for k,v in counts %}<section><small>{{k}}</small><h2>{{v}}</h2></section>{% endfor %}</div>
+<section id="timeline">
+<nav class="rl-tabs" aria-label="활동 유형">{% for key,label in types.items() %}
+<a href="?kind={{key}}{% if period and key not in ('save','badge') %}&period={{period}}{% endif %}#timeline" {% if kind==key %}aria-current="page"{% endif %}>{{label}}</a>
+{% endfor %}</nav>
+{% if kind not in ('save','badge') %}
+<form class="rl-tools"><input type="hidden" name="kind" value="{{kind}}">
+<label>활동 기간 <select name="period">{% for k in ('','7','30','90') %}<option value="{{k}}" {% if period==k %}selected{% endif %}>{{'최근 '~k~'일' if k else '전체 기간'}}</option>{% endfor %}</select></label><button>조회</button></form>
+{% elif kind=='save' %}<p>공개된 글을 작성일순으로 표시합니다.</p>{% endif %}
+{% if timeline %}
+{% for row in timeline.rows %}
+{% if loop.changed(row.moment[:10]) %}<h3>{{row.moment[:10]}}</h3>{% endif %}
+<article class="rl-event"><small>{{row.moment[11:16]}} · {{types[row.kind]}}</small>
+<a href="/community/{{'edit' if row.kind=='draft' else 'post'}}/{{row.id}}{% if row.anchor %}#comment-{{row.anchor}}{% endif %}">{{row.title}}</a>
+{% if row.detail %}<p>{{states.get(row.detail,row.detail) if row.kind=='join' else row.detail}}</p>{% endif %}</article>
+{% else %}<p>표시할 활동이 없습니다.</p><a class="btn light" href="/community">게시판 둘러보기</a>{% endfor %}
+{% with pager=timeline %}{% include 'v144_pager.html' %}{% endwith %}
+{% endif %}
+{% if kind in ('all','badge') %}<h2>활동 배지</h2><div class="rl-tabs">{% for b in badges %}<span>✦ {{b}}</span>{% else %}<p>첫 활동을 시작해 보세요.</p>{% endfor %}</div>{% endif %}
+</section>

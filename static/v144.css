@@ -1,0 +1,43 @@
+main :is(section,article,form,fieldset,details,.community-row,.grid>*,.tabs>*){min-width:0;overflow-wrap:anywhere}
+main :is(h1,h2,h3){text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
+main :is(input,select,textarea,img,fieldset){max-width:100%;box-sizing:border-box}
+main :is(button,.btn){white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+main :is(button,a,input,select,textarea,summary):focus-visible{outline:3px solid #6445a3;outline-offset:3px}
+main :is(section,article)[id]{scroll-margin-top:88px}
+main .rl-tabs,main .rl-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+main .rl-tools{align-items:end}
+main .rl-tools label{display:grid;gap:6px;min-width:0;flex:1 1 185px}
+main .rl-tools :is(input,select,button){margin:0;width:auto;min-width:0}
+main .rl-tabs :is(a,button,span){display:inline-flex;align-items:center;min-height:36px;margin:0;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:650;text-decoration:none;color:#35294f;background:#faf9ff;border:1px solid #e3dcef;max-width:100%;box-sizing:border-box}
+main .rl-tabs :is([aria-current], [aria-pressed=true],a:hover,button:hover){background:#ede5fa;border-color:#9271cc;color:#392063}
+main .rl-tabs span{background:#e0f2e8;border-color:transparent}
+.rl-event{border-top:1px solid #ebe8ef;padding:14px 0;display:grid;gap:6px}
+.rl-event a{font-weight:700}
+.rl-event p{margin:0}
+.rl-success,.rl-error{padding:14px;border-radius:12px;background:#e0f2e8;color:#154535}
+.rl-error{background:#ffedef;color:#8a2030}
+main .extcard [hidden]{display:none!important}
+main .extcard :is(img,.v11-placeholder){height:145px;object-fit:cover;border-radius:10px}
+main .extcard h3{font-size:17px;line-height:1.45;overflow-wrap:anywhere}
+main .extmeta span.v11-urgent{background:#ffede5;color:#893818}
+main .extgrid>.v142-empty{grid-column:1/-1}
+main .rl-scroll{overflow-x:auto;max-width:100%;overscroll-behavior-inline:contain}
+main summary{cursor:pointer;min-height:36px;line-height:1.6}
+@media(max-width:640px){
+ main .rl-tools label,main .rl-tools button,main .extfilters>input[name=q]{flex-basis:100%;width:100%}
+ main .extfilters>select{flex:1 1 125px;min-width:0}
+ main .rl-tabs a,main .rl-tabs button{min-height:44px}
+ main .community-form fieldset{margin-inline:0;padding:10px}
+ main :is(.v111-preset,.community-actions,.tabs){flex-wrap:wrap}
+ main :is(input,textarea,select){font-size:16px}
+ main .extgrid:not(.v111-list) .extcard img{height:auto;aspect-ratio:16/9}
+}
+
+main .extfilters .v111-detail{flex:0 0 100%;grid-column:1/-1;min-width:0;box-sizing:border-box}
+main .community-row[id]{scroll-margin-top:100px}
+main .community-row:target{background:#ede5fa;border-radius:12px;padding:12px}
+main form[aria-busy=true] button{opacity:.65;cursor:progress}
+main .rl-totals.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+main .rl-totals section{margin:0;text-align:center;padding:14px 6px}
+main .rl-totals h2{margin:4px auto 0}
+@media(max-width:480px){main .rl-totals.grid{gap:5px}main .rl-totals small{font-size:12px}}
