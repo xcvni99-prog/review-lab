@@ -4,6 +4,7 @@ import datetime as dt, re, os, json, time, urllib.request as req, urllib.parse a
 from html.parser import HTMLParser
 from campaign_normalize import relative_deadline, recruitment_counts, reward_points, campaign_kind
 from public_cards import extract_cards
+import platform_cards
 from cloudreview import campaign_fields
 from collection_store import save_collection
 SOURCES={'리뷰노트':'https://www.reviewnote.co.kr/','레뷰':'https://www.revu.net/','디너의여왕':'https://dinnerqueen.net/','포포몬':'https://popomon.com/','미블':'https://www.mrblog.net/','포블로그':'https://4blog.net/','서울오빠':'https://www.seoulouba.co.kr/','리뷰플레이스':'https://reviewplace.co.kr/','클라우드리뷰':'https://cloudreview.co.kr/','아싸뷰':'https://assaview.co.kr/'}
@@ -257,12 +258,52 @@ class ScanNotes(list):
  def __init__(self):
   super().__init__();self.metrics=dict(root_access=False,list_access=0,candidates=0,detail_attempts=0,detail_access=0,valid=0,rejected=0,unprocessed=0,reason='미확인')
 
+def home_scan(name,base,robots):
+ notes=ScanNotes()
+ rows=[]
+ try:
+  if not robots.can_fetch(AGENT,base):
+   raise PermissionError
+  time.sleep(max(2,robots.crawl_delay(AGENT) or 0))
+  html=fetch(base)
+  notes.metrics.update(root_access=True,list_access=1)
+  dates={}
+  if name in ('포포몬','레뷰'):
+   if os.environ.get('COLLECT_BROWSER')!='1':
+    notes.metrics['reason']='동적 공개 목록에 브라우저 필요'
+    notes.append(notes.metrics['reason'])
+    return rows,notes
+   rules=None
+   if name=='레뷰':
+    api=rp.RobotFileParser()
+    api.parse(fetch('https://api.weble.net/robots.txt').splitlines())
+    rules=lambda url:api.can_fetch(AGENT,url)
+   html,dates=platform_cards.render_home(base,AGENT,robots,rules)
+  cards,total=platform_cards.cards(name,base,html,dt.datetime.now(KST).date(),dates)
+  for link,card in list(cards.items())[:60]:
+   title=card['title']
+   if promotional(title):continue
+   label=card['text']
+   extra=list(metadata(title,label,'',parse(''),link))
+   extra[:4]=[card[k] for k in ('image','capacity','applicants','benefit')]
+   rows.append((link,title,card['deadline'],*extra))
+  reason='공개 홈 목록 검증 성공' if rows else ('제목·모집 기간·인원 검증 실패' if total else '공개 홈 카드 미발견')
+  notes.metrics.update(candidates=total,valid=len(rows),rejected=total-len(cards),unprocessed=max(0,len(cards)-60))
+ except PermissionError:reason='공개 접근 제한'
+ except TimeoutError:reason='공개 목록 응답 지연'
+ except urllib.error.HTTPError as exc:reason='공개 목록 HTTP '+str(exc.code)
+ notes.metrics['reason']=reason
+ notes.append(reason)
+ print(name,reason,notes.metrics['candidates'],len(rows),flush=True)
+ return rows,notes
+
 def scan(name,base):
  robots=rp.RobotFileParser();host=up.urlsplit(base).hostname
  try:robots.parse(fetch(up.urljoin(base,'/robots.txt')).splitlines())
  except urllib.error.HTTPError as e:
   if e.code==404:robots.parse(['User-agent: *','Disallow:'])
   else:raise
+ if name in platform_cards.SITES:return home_scan(name,base,robots)
  started=time.monotonic();budget=420
  def remaining():return time.monotonic()-started<budget
  def get(url):
