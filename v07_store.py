@@ -1,4 +1,5 @@
 """Additive billing ledger and operating reports. No money is held by the platform."""
+from external_query import ACTIVE_SOURCE
 import calendar,time
 from datetime import date, timedelta
 import secrets
@@ -94,7 +95,7 @@ def performance(c,uid,rows):
     if role=='advertiser':
         result['competition']=[dict(r) for r in c.execute("SELECT c.id,c.title,c.capacity,COUNT(a.reviewer) AS applicants FROM campaigns c LEFT JOIN v05_applications a ON a.cid=c.id AND a.status<>'cancelled' WHERE c.owner=? GROUP BY c.id,c.title,c.capacity ORDER BY c.id DESC",(uid,)).fetchall()]
     else:
-        result['competition']=[dict(r) for r in c.execute('SELECT e.title,e.capacity,e.applicants FROM external_favorites f JOIN external_campaigns e ON e.url=f.url WHERE f.uid=? AND e.hidden=0 AND e.capacity>0 AND e.applicants IS NOT NULL ORDER BY e.title',(uid,)).fetchall()]
+        result['competition']=[dict(r) for r in c.execute('SELECT e.title,e.capacity,e.applicants FROM external_favorites f JOIN external_campaigns e ON e.url=f.url WHERE f.uid=? AND e.'+ACTIVE_SOURCE+' AND e.hidden=0 AND e.capacity>0 AND e.applicants IS NOT NULL ORDER BY e.title',(uid,)).fetchall()]
     if p.premium(plan):
         field='reviewer' if role=='advertiser' else 'advertiser';partners={}
         for r in done:partners[r[field]]=partners.get(r[field],0)+1

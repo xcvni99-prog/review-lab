@@ -5,7 +5,7 @@ from urllib.parse import urlsplit, parse_qs, urljoin
 from campaign_normalize import relative_deadline, recruitment_counts
 from public_cards import CardTree, COUNT, DATE, CLOSED
 
-SITES = ('리뷰플레이스', '서울오빠', '포포몬', '레뷰')
+SITES = ('리뷰플레이스', '포포몬', '레뷰')
 REVU_HOST = 'api.weble.net'
 REVU_PATHS = {'/v1/campaigns/'+x for x in ('trending','deadline','high-selection','premier')}
 POPOMON_PATH = '/api_p/main/fetch_getMainContent'
@@ -102,7 +102,8 @@ def identity(node,name,base):
         if m:
             return base+'campaign/'+m[1],m[1]
         return
-    path,key=('/pr','id') if name=='리뷰플레이스' else ('/campaign','c')
+    if name!='리뷰플레이스':return None
+    path,key='/pr','id'
     ids=parse_qs(u.query).get(key,[])
     if u.path.rstrip('/')==path and len(ids)==1 and re.fullmatch('[0-9]+',ids[0]):
         return base+path[1:]+'/?'+key+'='+ids[0],ids[0]
@@ -145,12 +146,9 @@ def cards(name,base,html,today,dates):
             deadline=relative_deadline(labels[0],today)
             if name=='리뷰플레이스':
                 title,benefit=field('tit'),field('txt')
-            elif name=='포포몬':
+            else:
                 title=next((' '.join(n.parts()) for n in nodes if n.tag=='h3'),'')
                 benefit=next((parts[i+1] for i,x in enumerate(parts[:-1]) if DATE.fullmatch(x) and not parts[i+1].startswith('신청')),'')
-            else:
-                title=next((x for x in parts if x.startswith('[') and ']' in x),'')
-                benefit=''
         if not deadline or not 2<=len(title)<=180 or DATE.search(title) or COUNT.search(title):
             continue
         image=next((n.attrs['src'] for n in nodes if n.tag=='img' and (n.attrs.get('src') or '').startswith('https://') and 'icon' not in n.attrs['src']),'')

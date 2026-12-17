@@ -1,4 +1,5 @@
 """Read-only workspace summaries. All member queries are scoped to the authenticated ID."""
+from external_query import ACTIVE_SOURCE
 from datetime import date, timedelta
 import v05_store as s
 import v06_store as v
@@ -52,7 +53,7 @@ def admin_summary(c):
     # Authorization is enforced by the caller; no member-identifying data is selected.
     def n(table, condition=''):
         return s.count(c,'SELECT COUNT(*) AS n FROM '+table+condition)
-    return {'members':n('users'),'campaigns':n('campaigns'),'jobs':n('v06_jobs'),'external':n('external_campaigns'),
+    return {'members':n('users'),'campaigns':n('campaigns'),'jobs':n('v06_jobs'),'external':n('external_campaigns',' WHERE '+ACTIVE_SOURCE),
             'support':n('v10_support'," WHERE status='open'"),'reports':n('v07_reports'," WHERE status='open'"),
             'ads':n('v05_ads'," WHERE status='pending'"),'payment_review':s.count(c,'SELECT COUNT(*) AS n FROM rl_payment_review r WHERE NOT EXISTS (SELECT 1 FROM rl_payment_review_notes t WHERE t.id=r.id)'),
             'members_by_plan':c.execute('SELECT role,plan,COUNT(*) AS n FROM users GROUP BY role,plan ORDER BY role,plan').fetchall(),

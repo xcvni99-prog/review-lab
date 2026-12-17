@@ -1,4 +1,5 @@
 """Private history, explainable matching and favorite deadline reminders."""
+from external_query import ACTIVE_SOURCE
 from datetime import date, timedelta
 from hashlib import sha256
 from urllib.parse import urlsplit, urlencode
@@ -26,7 +27,7 @@ def active_query(day):return build_query(day,'','','','','','all','all','active'
 
 def lookup(c,url):
     if not safe_url(url):return None
-    return c.execute('SELECT * FROM external_campaigns WHERE url=? AND hidden=0',(url,)).fetchone()
+    return c.execute('SELECT * FROM external_campaigns WHERE '+ACTIVE_SOURCE+' AND url=? AND hidden=0',(url,)).fetchone()
 
 def record(c,uid,url):
     if not lookup(c,url):return False
@@ -41,7 +42,7 @@ def clear(c,uid,url=None):
     else:c.execute('DELETE FROM v131_history WHERE uid=? AND url=?',(uid,url))
 
 def history(c,uid,limit=50):
-    rows=c.execute('SELECT e.*,h.viewed FROM v131_history h JOIN external_campaigns e ON e.url=h.url WHERE h.uid=? AND e.hidden=0 ORDER BY h.viewed DESC,h.url ASC LIMIT ?',(uid,limit)).fetchall()
+    rows=c.execute('SELECT e.*,h.viewed FROM v131_history h JOIN external_campaigns e ON e.url=h.url WHERE h.uid=? AND e.'+ACTIVE_SOURCE+' AND e.hidden=0 ORDER BY h.viewed DESC,h.url ASC LIMIT ?',(uid,limit)).fetchall()
     return [dict(r,visit=visit_link(r['url'])) for r in map(dict,rows) if safe_url(r['url'])]
 
 def recommendations(c,uid,day=None,limit=12):
@@ -53,7 +54,7 @@ def recommendations(c,uid,day=None,limit=12):
     signals={k:set() for k in ('region','channel','kind')}
     for k in ('region','channel'):
         if u[k]:signals[k].add(u[k])
-    for r in c.execute('SELECT e.region,e.channel,e.kind FROM external_favorites f JOIN external_campaigns e ON e.url=f.url WHERE f.uid=? AND e.hidden=0 LIMIT 100',(uid,)).fetchall():
+    for r in c.execute('SELECT e.region,e.channel,e.kind FROM external_favorites f JOIN external_campaigns e ON e.url=f.url WHERE f.uid=? AND e.'+ACTIVE_SOURCE+' AND e.hidden=0 LIMIT 100',(uid,)).fetchall():
         for k in signals:
             if r[k]:signals[k].add(r[k])
     base,args=active_query(day)
