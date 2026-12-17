@@ -41,6 +41,13 @@ def content(c,kind,admin=False):
 def notifications(c,uid,external=False):
     result=[]
     def add(key,title,link,kind):result.append(dict(key=key,title=title,link=link,kind=kind))
+    import workspace17
+    for item in c.execute("SELECT j.id,j.title,t.due FROM v173_request t JOIN v06_jobs j ON t.jid=j.id WHERE t.sender<>? AND (j.reviewer=? OR j.advertiser=?) AND t.status='대기' AND t.prior=j.due AND j.status IN ('working','revision')",(uid,uid,uid)).fetchall():
+        add(f"schedule:{item['id']}:{item['due']}",'일정 협의 요청 · '+item['title'],'/schedule/'+str(item['id']),'일정')
+    pref,offers=workspace17.matches(c,dict(id=uid,region='',category=''))
+    for offer in offers:
+        if pref and offer['id']>pref['baseline']:
+            add('match:'+str(offer['id']),'맞춤 모집 · '+offer['title'],'/campaign/'+str(offer['id']),'체험단')
     for r in c.execute('SELECT id,title FROM v130_content WHERE kind=? AND enabled=1 ORDER BY pinned DESC,updated DESC LIMIT 50',('notice',)).fetchall():add('notice:'+r['id'],r['title'],'/notices','공지사항')
     for r in c.execute('SELECT id,status FROM proposals WHERE receiver=? OR sender=? ORDER BY id DESC LIMIT 100',(uid,uid)).fetchall():add(f"offer:{r['id']}:{r['status']}",'협업 제안 · '+r['status'],'/collaboration/offers','협업')
     for r in c.execute('SELECT id,title,status,due FROM v06_jobs WHERE advertiser=? OR reviewer=? ORDER BY id DESC LIMIT 100',(uid,uid)).fetchall():

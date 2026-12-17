@@ -9,6 +9,8 @@
     {% for name,url in links.items() %}<a href="{{url}}">{{name}}</a>{% endfor %}</nav></details>{% endfor %}
   <form class="d150-row" action="/direct">
     <input name="q" aria-label="공고 검색" placeholder="지역, 분야 또는 공고명" value="{{q}}" maxlength="100">
+    {% for key,choices in choices17.items() %}<select name="{{key}}" aria-label="{{key}}"><option value="">{{"전체 유형" if key=="kind" else "전체 채널"}}</option>{% for label in choices %}<option {% if request.args.get(key)==label %}selected{% endif %}>{{label}}</option>{% endfor %}</select>{% endfor %}
+    <select name="sort" aria-label="정렬">{% for k,l in [("","기본순"),("popular","신청 많은 순"),("rapid","24시간 신청순"),("starter","방문자 제한 없음")] %}<option value="{{k}}" {% if request.args.get("sort")==k %}selected{% endif %}>{{l}}</option>{% endfor %}</select>
     <button>검색</button><a href="/direct">초기화</a>
   </form>
   <a href="/campaign/start">광고주 무료 공고 등록 →</a> {% if session.get("uid") and reviewer153|default(false) %}<a href="/direct/saved">관심 공고</a>{% endif %}
@@ -16,11 +18,12 @@
   <div class="d150-grid">
   {% for r in items %}
     <a class="d150-card" href="/campaign/{{r.id}}?src={{ "direct" if full else ("external" if request.path=="/external" else "home") }}">
-      <div><b>직접 모집</b>{% if recent(r) %} <b>신규 모집</b>{% endif %} {% if r.reward %}<b>원고료 지급</b>{% endif %}
+      {% if r.details.images %}<img class="cover17" loading="lazy" src="{{r.details.images[0]}}" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">{% endif %}
+      <div>{% if r.details.kind %}<b>{{r.details.kind}}</b>{% endif %}<b>직접 모집</b>{% if recent(r) %} <b>신규 모집</b>{% endif %} {% if r.reward %}<b>원고료 지급</b>{% endif %}
       {% if not r.minimum %}<b>방문자 제한 없음</b>{% endif %}
       {% if r.closes and r.closes<=soon %}<b>마감 임박</b>{% endif %}</div>
       <strong>{{r.title}}</strong>
-      <span>{{r.region}} · {{r.channel}} · {{r.capacity}}명</span>
+      <span>{{r.region}} · {{r.details.get("channels",[r.channel])|join(" · ")}} · 신청 {{r.applicants}} / {{r.capacity}}명{% if r.capacity %} · {{'%.2f'|format(r.applicants/r.capacity)}}:1{% endif %}{% if r.days is not none %} · D-{{r.days}}{% endif %}{% if request.args.get("sort")=="rapid" %} · 24시간 +{{r.surge}}{% endif %}</span>
       {% if r.benefit %}<span>{{r.benefit|truncate(72)}}</span>{% endif %}
       {% if r.reward %}<span>원고료 {{'{:,}'.format(r.reward)}}원</span>{% endif %}
       <footer>{% if r.closes %}{{r.closes}} 마감{% endif %}　신청 안내 →</footer>

@@ -1,0 +1,13 @@
+{% if x.images %}<div class="gallery17">{% for src in x.images %}<img src="{{src}}" loading="lazy" referrerpolicy="no-referrer" alt="{{r.title}} 사진 {{loop.index}}" onerror="this.hidden=true">{% endfor %}</div>{% endif %}
+<section class="info17">{% if own or a %}<a href="/terms/{{r.id}}">신청 조건 및 변경 이력</a>{% endif %}{% if u %}<form method="post" action="/discover"><input type="hidden" name="csrf" value="{{token}}"><button name="ref" value="{{r.id}}">비교 담기</button></form>{% endif %}
+<div class="chips17"><b>직접 모집</b>{% if x.kind %}<b>{{x.kind}}</b>{% endif %}<b>{{x.get('channels',[r.channel])|join(' · ')}}{% if x.get('channels',[])|length>1 %} ({{x.mode}}){% endif %}</b>
+{% if r.capacity %}<b>경쟁률 {{'%.2f'|format(n/r.capacity)}}:1</b>{% endif %}</div>
+{% if x.get('value') is not none %}<p>제공 상당액 {{'{:,}'.format(x.value)}}원 · 광고주 입력</p>{% endif %}
+{% if x.expenses %}<p>본인 부담 · {{x.expenses}}</p>{% endif %}
+{% if x.venue %}<p>체험 장소 및 시간 · {{x.venue}}</p>{% endif %}
+<div class="dates17">{% for k,label in schedule170 if x.get(k) %}<div>{{label}}<strong>{{x[k]}}</strong></div>{% endfor %}</div>
+{% if x.keywords %}<p>필수 키워드 · {{x.keywords}}</p><div class="chips17">{% for word in x.keywords.split(',') if word.strip() and word.strip()|length<=100 %}<a href="https://keyword-lab.onrender.com/#reviewKeyword={{word.strip()|urlencode}}" target="_blank" rel="noopener noreferrer">{{word.strip()}} · 키워드 설계소 ↗</a>{% endfor %}</div>{% endif %}
+{% if x.mission %}<p style="white-space:pre-wrap">{{x.mission}}</p>{% endif %}
+{% for k,label in [('photos','사진'),('videos','영상'),('words','글자 수')] if x.get(k) %}<span>{{label}} {{x[k]}} 이상　</span>{% endfor %}
+{% if opened and not own %}<a class="btn apply17" href="#participate17">신청·관심 안내 ↓</a>{% endif %}
+</section>

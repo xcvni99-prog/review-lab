@@ -115,7 +115,13 @@ def sync_applications(c,uid):
         status={'selected':'working','submitted':'submitted','completed':'completed'}[r['status']]
         inserted=c.execute('INSERT INTO v06_jobs(advertiser,reviewer,cid,title,reward,status,created) VALUES(?,?,?,?,?,?,?) ON CONFLICT(cid,reviewer) DO NOTHING RETURNING id',(r['owner'],r['reviewer'],r['cid'],r['title'],r['reward'],status,s.stamp())).fetchone()
         if inserted:
-            jid=inserted['id'];event(c,jid,uid,'기존 체험단 연결')
+            jid=inserted['id']
+            snapshot=s.one(c,'SELECT payload FROM v173_terms WHERE cid=? AND reviewer=? ORDER BY revision DESC LIMIT 1',(r['cid'],r['reviewer']))
+            if snapshot:
+                import json
+                due=json.loads(snapshot['payload']).get('due')
+                if due:c.execute('UPDATE v06_jobs SET due=? WHERE id=?',(due,jid))
+            event(c,jid,uid,'기존 체험단 연결')
             if r['review_url']:c.execute('INSERT INTO v06_submissions(jid,title,url,note,created) VALUES(?,?,?,?,?)',(jid,r['review_title'],r['review_url'],r['review_note'],s.stamp()))
         else:
             # V0.5 legacy routes may have completed or submitted an application.
