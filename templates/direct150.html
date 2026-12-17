@@ -4,15 +4,18 @@
     {% if not full %}<a href="{{more}}">전체 보기 →</a>{% endif %}
   </div>
   {% if full %}
+  {% if request.args.get('region') or request.args.get('category') %}<h1>{{request.args.get('region') or request.args.get('category')}} 체험단</h1>{% endif %}
+  {% for label,links in groups.items() if links %}<details><summary>{{label}}별 체험단</summary><nav class="facets153">
+    {% for name,url in links.items() %}<a href="{{url}}">{{name}}</a>{% endfor %}</nav></details>{% endfor %}
   <form class="d150-row" action="/direct">
     <input name="q" aria-label="공고 검색" placeholder="지역, 분야 또는 공고명" value="{{q}}" maxlength="100">
     <button>검색</button><a href="/direct">초기화</a>
   </form>
-  <a href="/campaign/start">광고주 무료 공고 등록 →</a>
+  <a href="/campaign/start">광고주 무료 공고 등록 →</a> {% if session.get("uid") and reviewer153|default(false) %}<a href="/direct/saved">관심 공고</a>{% endif %}
   {% endif %}
   <div class="d150-grid">
   {% for r in items %}
-    <a class="d150-card" href="/campaign/{{r.id}}">
+    <a class="d150-card" href="/campaign/{{r.id}}?src={{ "direct" if full else ("external" if request.path=="/external" else "home") }}">
       <div><b>직접 모집</b>{% if recent(r) %} <b>신규 모집</b>{% endif %} {% if r.reward %}<b>원고료 지급</b>{% endif %}
       {% if not r.minimum %}<b>방문자 제한 없음</b>{% endif %}
       {% if r.closes and r.closes<=soon %}<b>마감 임박</b>{% endif %}</div>

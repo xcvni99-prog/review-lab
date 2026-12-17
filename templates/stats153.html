@@ -1,0 +1,18 @@
+<section class="report153">
+  <a href="/campaign/manage">← 내 캠페인 관리</a>
+  <h1>모집 성과</h1><h2>{{r.title}}</h2>
+  <p>모집 목표 {{r.capacity}}명 · 취소한 신청은 제외합니다.</p>
+  <div class="stats153">{% for label,value in stats %}<div><span>{{label}}</span><strong>{{value}}</strong></div>{% endfor %}</div>
+  <p>모집 달성률은 목표 인원 대비 유효 신청 비율입니다. 리뷰 완료율은 선정 인원 중 완료 처리한 {{done}}명의 비율입니다.</p>
+  <h2>상세 조회 유입 경로</h2>
+  {% for v in visits %}
+  <div class="bar153"><span>{{sources[v.source]}}</span><meter min="0" max="{{total}}" value="{{v.views}}" aria-label="{{sources[v.source]}}"></meter><b>{{v.views}}회</b></div>
+  {% else %}<p>집계된 조회가 없습니다.</p>{% endfor %}
+  {% if start %}<p>{{start[:10]}} 첫 조회 이후 유효 신청 {{recent}}명 ÷ 상세 조회 {{total}}회로 전환율을 계산합니다.</p>{% endif %}
+  <small>조회는 집계 기능 적용 후 화면이 열린 횟수로, 재방문을 포함합니다. 소유자 조회는 제외합니다. 경로는 링크 표시 기준이며 분모가 없으면 —로 표시합니다.</small>
+  {% if tips %}<h2>다음 할 일</h2><ul>{% for tip in tips %}<li>{{tip}}</li>{% endfor %}</ul>{% endif %}
+  <div class="actions153"><a class="btn" href="/campaign/{{r.id}}/applicants">신청자 관리</a>
+  <a href="/campaign/{{r.id}}">공고 보기</a><a href="/campaign/{{r.id}}/edit">공고 수정</a>
+  <a href="/match/{{r.id}}">리뷰어 추천</a>
+  {% if paid %}<a href="/campaign/new?copy={{r.id}}">복제해 재모집</a>{% else %}<a href="/campaign/new">새 공고 작성</a>{% endif %}</div>
+</section>

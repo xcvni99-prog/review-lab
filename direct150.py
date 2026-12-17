@@ -25,7 +25,7 @@ def auth_url(path, destination, role=None):
     return checkout.auth_url(path, destination, role)
 
 
-def cards(c, filters, full=False):
+def cards(c, filters, full=False, groups=None, reviewer=False, summary=None):
     today = store.today()
     sql = """SELECT a.*,m.closes,m.benefit FROM campaigns a
              LEFT JOIN v05_campaigns m ON m.cid=a.id
@@ -51,6 +51,8 @@ def cards(c, filters, full=False):
     page = max(1,min(request.args.get('page',1,type=int),10000)) if full else 1
     size = 24 if full else 3
     rows = c.execute(sql,args+[size+1,(page-1)*size]).fetchall()
+    if summary is not None:
+        summary['has_results'] = bool(rows)
     params = {k:filters[k][:100] for k in ('q','region','channel','district','category','paid_only','mode','tab') if filters.get(k)}
     def link(n):
         return '/direct?' + urlencode(dict(params,page=n))
@@ -63,7 +65,7 @@ def cards(c, filters, full=False):
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=timezone.utc)
         return timedelta(0) <= now-stamp < timedelta(days=1)
-    return render_template('direct150.html', items=rows[:size],full=full,q=q,recent=recent,
+    return render_template('direct150.html', items=rows[:size],groups=groups,reviewer153=reviewer,full=full,q=q,recent=recent,
                            next_page=link(page+1) if len(rows)>size else None,
                            prev_page=link(page-1) if page>1 else None,more=link(1),
                            soon=(date.fromisoformat(today)+timedelta(days=3)).isoformat())
@@ -91,7 +93,7 @@ def qr(c,cid):
     if not store.campaign_open(row,meta):
         abort(404)
     code = QRCode(5,QRErrorCorrectLevel.M)
-    code.addData(f'https://review-lab.onrender.com/campaign/{cid}')
+    code.addData(f'https://review-lab.onrender.com/campaign/{cid}?src=qr')
     code.make()
     n = code.getModuleCount()
     dots = ''.join(f'M{x+4} {y+4}h1v1h-1z' for y in range(n) for x in range(n) if code.isDark(y,x))

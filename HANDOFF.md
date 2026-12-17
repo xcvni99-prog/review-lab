@@ -59,3 +59,7 @@ v145-collection-validation, 기준 770739b. 2026-12-17 로컬 SQLite 501 passed 
 ## V1.5.0 직접 모집 활성화 · 2026-12-17
 
 기존 Render 자동 배포 사용. /direct, /campaign/start, /external, /static/direct150.js 확인. 공개 주소는 review-lab.onrender.com 기준. 비회원 초안은 로그인 또는 가입 버튼을 누를 때 같은 탭의 sessionStorage에 저장하며 30분 내 복원 후 제거한다. 격리 테스트 3건, Edge 390/768/1440/1920에서 작성·미리보기·초안 복원 및 가로 너비 확인. 최종 격리 SQLite 504건 통과, 문법·Ruff·pip check 통과. CI는 병합 전 확인한다. 운영에서 시험 공고나 회원을 생성하지 않는다.
+
+## V1.5.2 모집 성과 · V1.5.3 검색 노출 개선 · 2026-12-17
+
+기존 Render 자동 배포. 시작 시 v152_views(공고·경로별 집계), v152_saved(관심 공고)만 추가 생성한다. 기존 데이터 소급 추정 금지. /campaign/manage에서 모집 성과 확인. 신청 전환율 분자는 첫 집계 이후 취소 제외 신청, 분모는 재방문 포함 조회. /direct, /robots.txt, /sitemap.xml, /static/share153.png 공개 응답 확인. 격리 SQLite 507건 통과, Ruff·문법·pip check 통과. Edge 360·390·768·1440·1920에서 우측 버튼 간격과 유입 요청 및 성과 차트 확인. 실제 검색엔진 색인 여부는 별도 확인 필요.
