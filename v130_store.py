@@ -41,7 +41,10 @@ def content(c,kind,admin=False):
 def notifications(c,uid,external=False):
     result=[]
     def add(key,title,link,kind):result.append(dict(key=key,title=title,link=link,kind=kind))
-    import workspace17
+    import workspace17,json
+    for row in c.execute("SELECT * FROM v184_series WHERE owner=? AND state='예약' AND next_day>=? AND next_day<=?",(uid,s.today(),(date.fromisoformat(s.today())+timedelta(days=3)).isoformat())).fetchall():
+        if json.loads(row['settings']).get('notify'):
+            add('repeat:'+row['id']+row['next_day'],'정기 모집 예정 · '+row['next_day'],'/repeat','일정')
     for item in c.execute("SELECT j.id,j.title,t.due FROM v173_request t JOIN v06_jobs j ON t.jid=j.id WHERE t.sender<>? AND (j.reviewer=? OR j.advertiser=?) AND t.status='대기' AND t.prior=j.due AND j.status IN ('working','revision')",(uid,uid,uid)).fetchall():
         add(f"schedule:{item['id']}:{item['due']}",'일정 협의 요청 · '+item['title'],'/schedule/'+str(item['id']),'일정')
     pref,offers=workspace17.matches(c,dict(id=uid,region='',category=''))

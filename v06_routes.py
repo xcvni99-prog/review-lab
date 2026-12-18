@@ -61,7 +61,8 @@ def install(app,db,page,require,user):
         with db() as c:
             r=s.one(c,'SELECT * FROM campaigns WHERE id=? AND owner=?',(cid,u['id']))
             if not r:abort(404)
-            rows=v.recommendations(c,r)
+            import lab18
+            rows=lab18.rank(c,v.recommendations(c,r),r)
         if request.method=='POST':
             try:ids=[int(x) for x in request.form.getlist('receiver')]
             except ValueError:abort(400)

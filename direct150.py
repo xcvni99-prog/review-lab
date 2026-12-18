@@ -60,7 +60,7 @@ def cards(c, filters, full=False, groups=None, reviewer=False, summary=None):
         sql += ' AND a.reward>0'
     sql+=' ORDER BY '+{'popular':'applicants DESC,','rapid':'surge DESC,'}.get(order,'')
     sql += """ CASE WHEN EXISTS (SELECT 1 FROM users u WHERE u.id=a.owner
-              AND (u.plan='PREMIUM' OR EXISTS (SELECT 1 FROM v160_grants g WHERE g.uid=u.id AND g.plan='PREMIUM' AND g.expires>?))) THEN 0 ELSE 1 END,a.id DESC LIMIT ? OFFSET ?"""
+              AND (u.plan='PREMIUM' OR EXISTS (SELECT 1 FROM (SELECT uid,plan,expires FROM v160_grants UNION ALL SELECT uid,plan,ends AS expires FROM v183_voucher WHERE state='사용') g WHERE g.uid=u.id AND g.plan='PREMIUM' AND g.expires>?))) THEN 0 ELSE 1 END,a.id DESC LIMIT ? OFFSET ?"""
     page = max(1,min(request.args.get('page',1,type=int),10000)) if full else 1
     size = 24 if full else 3
     rows = c.execute(sql,args+[store.promo160.now(),size+1,(page-1)*size]).fetchall()

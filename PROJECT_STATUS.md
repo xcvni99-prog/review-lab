@@ -113,3 +113,12 @@ V1.5.2에서 광고주 본인 공고의 모집 성과와 유입 경로, 리뷰�
 - app.py와 templates/workspace17.html에서 연결. 기존 구독, 권한, 결제, 환경변수 및 의존성 유지. 앱 시작 시 v170_details, v171_pref, v171_compare, v172_track, v173_terms, v173_request, v174_links, v174_refs만 추가 생성. 기존 자료 추정·소급 변환 없음.
 - tests/test_workspace17.py 신규 4건. 격리 SQLite 1차 실행 중 협업·알림 단독 초기화에서 v173_terms 및 v171_pref 누락 확인 후 공통 초기화로 이동. 2차 실행 시 세션 없는 홈 렌더링 5건 실패를 확인해 전달된 회원 정보로 분기. v06_store 31건 통과. Edge 1366/390/320, 문법, Ruff, pip check, node --check 통과. 전체 재실행과 PostgreSQL은 최종 실행 기록 및 GitHub Actions에서 확인.
 - 신규 설치 절차 없음. 검증 브랜치 CI 성공 후 PR 병합 및 Render 자동 배포. 배포 후 /direct의 유형 선택, /campaign/start의 미션, 홈 검색, Render live SHA를 대조한다.
+
+## 2026-12-18 · V1.8.0~V1.8.4
+기준 b036de0. roadmap-184-validation에서 구현. 기존 결제·요금표·선착순 이벤트·역할·환경변수 유지. app.py 및 lab18.py, templates/lab18.html, static/lab18.*에서 연결.
+- V1.8.0 campaign170.py, templates/fields170.html 등. 광고주 로그인 후 이미지 4장 선택·교체·대표 전환. 장당 10MiB, JPEG/PNG/WebP, 서버에서 1280px·200KiB 이하 WebP 재인코딩. Pillow 명시. 외부 Storage 무료 잔여량과 전송 한도 미확인으로 기존 DB 내 미디어 예산 0 기본값. /admin/verification에서 무료 DB 여유·전송량·과금 방지를 확인한 뒤에만 1~100MiB 설정. 70·85·95% 표시, 95%부터 신규 저장 제한. 수치에는 DB 오버헤드와 전송량이 포함되지 않는다. 사진 제거는 공고에서 연결 해제하며 과거 이력과 공유 원본 유지.
+- V1.8.1 /verify, /admin/verification. 기존 SMTP 사용 가능 시 30분 이메일 코드, 24시간 SNS 코드 및 관리자 대조. 서류 접수는 개인정보 처리방침과 저장 예산을 확인하기 전까지 비활성. 검토·철회 시 원본 제거, 7일 만료 후 첫 홈·직접·정기 모집 조회 시 정리. 사업자 실시간 상태 확인 기능 없음.
+- V1.8.2 /recommend, templates/suggest18.html, growth153.py, v131_store.py, v06_routes.py. 자체 및 외부 최근 각 100건 범위, 조건별 점수와 근거, 30일 관심·신청 신호, 비활성화·초기화, 공개 리뷰어 평가. 인접 지역은 직접 지정.
+- V1.8.3 /friends, /rewards, promo160.py. 초대 후 인증 시 PRO 7일 또는 14일, 기존 가입 이벤트 수혜자는 신규 혜택 제외. 제3자 직접 모집 완료 시 추천인 PREMIUM 7일, 월 5명·연 15명. 자격 확인·수령 후 FREE에서 사용. 하루 3번째부터 관리자 검토. QR·배너 제공.
+- V1.8.4 /repeat, v130_store.py. PRO 이상 원본 최신 정보에서 회차 생성. 별도 작업 서버 없이 홈·직접 목록·예약 관리 조회 시 만기가 된 예약을 요청당 5건까지 처리. 등급·한도 재확인, 일시 중지·취소, 수신 동의한 즐겨찾기 대상 한도 내 재제안, 회차 지표 제공. 지난 마감은 재설정 필요. 정각 실행 보장 없음.
+- 앱 시작 시 v05_store.migrate 경유 신규 테이블과 인덱스 추가. pip install -r requirements.txt 후 기존 실행 방식 유지. 신규 tests/test_lab18.py 8건. 격리 로컬 기능 및 디자인 15건 통과, Edge 1920/1440/768/390/320, 문법·Ruff·Node·pip check 검증. 사진 수 입력란과 사진 주소 선택자 충돌, 추천 해제 시 기존 영역 잔류를 수정. 최종 전체 회귀·CI·자동 배포는 실행 결과와 Render live 커밋으로 판정.

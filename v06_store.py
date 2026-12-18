@@ -59,7 +59,7 @@ def stats(c,uid):
 
 def recommendations(c,campaign):
     out=[]
-    for r in c.execute("SELECT id FROM users WHERE role='reviewer' AND public=1 AND (plan IN ('PRO','PREMIUM') OR EXISTS (SELECT 1 FROM v160_grants g WHERE g.uid=users.id AND g.expires>?))",(s.promo160.now(),)).fetchall():
+    for r in c.execute("SELECT id FROM users WHERE role='reviewer' AND public=1 AND (plan IN ('PRO','PREMIUM') OR EXISTS (SELECT 1 FROM (SELECT uid,plan,expires FROM v160_grants UNION ALL SELECT uid,plan,ends AS expires FROM v183_voucher WHERE state='사용') g WHERE g.uid=users.id AND g.expires>?))",(s.promo160.now(),)).fetchall():
         d=data(c,r['id']);d['score'],d['checks']=score(d,campaign);d['stats']=stats(c,d['id']);out.append(d)
     return sorted(out,key=lambda d:(-(d['score'] if d['score'] is not None else -1),-p.tier(d['plan']),-d['stats']['completed'],d['id']))
 

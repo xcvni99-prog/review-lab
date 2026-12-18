@@ -36,12 +36,12 @@
 {% else %}<label>희망 제출일<input name="due" type="date" required min="{{today}}"></label><button name="action" value="propose">일정 변경·연장 제안</button>{% endif %}</form>{% endif %}
 <p>분쟁 접수 시 협업 번호 {{j.id}}와 사실관계를 적어 주세요. 민감정보는 제외하세요.</p><a href="/reports?target={{target}}">상대방 신고·처리 결과 확인</a></section>
 {% elif tab17=='friends' %}
-<h1>친구 초대</h1>
+<h1>친구 초대</h1><a href="/rewards">초대 이용권 확인·받기</a>
 <section><p>가입 {{stats.total}}명 · 활동 확인 {{stats.earned or 0}} / 3명</p>
 <p>초대받은 회원이 초대자 외 다른 회원과 설계소 직접 모집 리뷰 제출과 완료 처리를 마치면 초대자에게 블로그 배너 디자인을 한 가지씩 추가로 제공합니다. 최대 3종이며 가입만으로 지급하지 않습니다.</p>
 <form method="post">{{csrf17()}}{% if url %}<button name="claim">완료 활동 1건 확인·배너 받기</button>{% else %}<button>내 초대 링크 만들기</button>{% endif %}</form></section>
 {% if url %}<section><h2>초대 링크와 블로그 위젯</h2><p>공개 전에 초대 혜택이 있음을 알려 주세요. HTML을 지원하지 않는 편집기에서는 주소만 복사해 주세요.</p>
-<label>가입 주소<input readonly value="{{url}}"></label><button type="button" class="copy17">주소 복사</button>
+<label>가입 주소<input id="ref18" readonly value="{{url}}"></label><button type="button" class="copy17">주소 복사</button><div class="nav18"><a href="/friends/qr.svg">QR 다운로드</a><button type="button" id="share18">공유하기</button><button type="button" id="banner18">배너 PNG</button></div><textarea readonly>체험단 설계소에서 함께 활동해요! 아래 링크로 가입하고 인증하면 PRO 체험 혜택을 받을 수 있습니다. 정상 협업 완료 시 저도 초대 혜택을 받습니다. {{url}}</textarea>
 {% for bg,fg,text in [('#ede7ff','#412879','체험단 설계소에서 함께해요'),('#22344c','#ffffff','우리 동네 체험단 찾기'),('#d1f6ed','#144534','블로그 체험단 시작하기'),('#ffe4cc','#583219','우리 가게 리뷰어 모집하기')][:1+(stats.earned or 0)] %}
 {% set widget %}<a href="{{url}}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:{{bg}};color:{{fg}};padding:14px;border-radius:12px">{{text}} →</a>{% endset %}
 <p>{{widget}}</p><label>배너 HTML<textarea readonly>{{widget|forceescape}}</textarea></label><button type="button" class="copy17">배너 복사</button>
