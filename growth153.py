@@ -1,7 +1,7 @@
 """Campaign reporting and discoverability for public direct listings."""
 from datetime import date, timedelta
 from urllib.parse import urlencode
-from xml.etree import ElementTree as ET
+
 
 from flask import Response, abort, redirect, render_template, request
 import v05_store as store
@@ -163,15 +163,9 @@ def install(app,db,page,require,user):
 
     @app.get('/robots.txt')
     def robots153():
-        return Response('User-agent: *\nAllow: /\nSitemap: '+BASE+'/sitemap.xml\n',mimetype='text/plain')
+        return Response('User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /billing/\nSitemap: '+BASE+'/sitemap.xml\n',mimetype='text/plain')
 
     @app.get('/sitemap.xml')
     def sitemap153():
-        day = store.today()
-        with db() as c:
-            paths = ['/','/direct']+[v for group in facets(c).values() for v in group.values()]
-            rows = c.execute('SELECT a.id'+LIVE+' ORDER BY a.id DESC LIMIT 50000',(day,day)).fetchall()
-        root = ET.Element('urlset',xmlns='http://www.sitemaps.org/schemas/sitemap/0.9')
-        for path in (paths+['/campaign/'+str(r['id']) for r in rows])[:50000]:
-            ET.SubElement(ET.SubElement(root,'url'),'loc').text = BASE+path
-        return Response(ET.tostring(root,encoding='utf-8',xml_declaration=True),mimetype='application/xml')
+        import organic190
+        with db() as c:return organic190.sitemap(c)

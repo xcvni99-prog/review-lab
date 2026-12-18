@@ -1,0 +1,38 @@
+<div class="o190">
+<nav class="links190"><a href="/">홈</a><a href="/campaigns">공고 찾기</a><a href="/research">정보 연구소</a><a href="/brands/guide">광고주 안내</a></nav>
+{% if mode190=='group' %}
+<section class="lead190"><small>체험단 설계소 · 모집 중 {{count}}건</small><h1>{{label}}</h1>
+<p>직접 모집과 외부 플랫폼의 제공 혜택, 마감일과 채널을 비교하세요. 외부 공고는 원문에서 최종 조건을 확인하세요.</p>
+<div class="links190"><a href="/external">세부 조건 검색</a><a href="/direct">설계소 직접 모집</a><a href="/campaign/start">무료 공고 등록</a></div></section>
+{% for key,name in [('region','지역'),('category','분야'),('channel','채널'),('type','유형'),('period','모집 일정')] %}
+{% set ns=namespace(opened=false) %}{% for path,text,n in links if path.startswith('/campaigns/'+key+'/') or (key=='period' and path.count('/')<=2) %}
+{% if not ns.opened %}<details {% if key=='region' %}open{% endif %}><summary>{{name}}별 탐색</summary><div class="links190">{% set ns.opened=true %}{% endif %}
+<a href="{{path}}">{{text}} · {{n}}</a>{% endfor %}{% if ns.opened %}</div></details>{% endif %}{% endfor %}
+<h2>모집 공고</h2>{% if not rows %}<p>지금 이 조건에 맞는 공고가 없습니다. <a href="/campaigns">전체 모집 보기</a></p>{% endif %}
+{% elif mode190=='item' %}
+<section class="lead190"><small>{{r.source}} · 모집 중 · {{r.deadline}} 마감</small><h1>{{r.title}}</h1>
+<p>{{r.region or '지역 미표기'}} · {{r.kind or '유형 원문 확인'}} · {{r.channel or '채널 원문 확인'}} · {{r.labels|join(' · ') or '분야 원문 확인'}}</p>
+<p>제공 혜택 · {{r.benefit or '원문 확인'}}{% if r.fee is not none %} · 원고료 {{r.fee}}원{% endif %}</p>
+<p>모집 {{r.capacity if r.capacity is not none else '미확인'}} · 신청 {{r.applicants if r.applicants is not none else '미확인'}}{% if r.capacity and r.applicants is not none %} · 경쟁률 {{'%.2f'|format(r.applicants/r.capacity)}}:1{% endif %}</p>
+<p>최초 발견 {{r.first_seen[:10]}} · 마지막 확인 {{r.last_seen[:16]}}. 실제 시작일, 신청 자격과 제출 조건은 원문을 확인하세요.</p>
+<a class="btn" href="{{r.url}}" target="_blank" rel="noopener noreferrer">{{r.source}} 원문에서 신청 ↗</a>
+{% if session.get('uid') %}<form method="post" action="/discover"><input type="hidden" name="csrf" value="{{token}}"><button name="ref" value="{{r.url}}">비교함에 담기</button></form>{% else %}<a href="/login">로그인 후 공고 비교</a>{% endif %}</section>
+{% if rows %}<h2>관련 체험단</h2>{% endif %}
+{% elif mode190=='article' %}
+<article><section>{% if preview %}<strong>관리자 미리보기</strong>{% endif %}<small>{{article.topic}} · {{article.updated}}</small><h1>{{article.title}}</h1>
+{% if article.image %}<img src="{{article.image}}" alt="{{article.title}}" referrerpolicy="no-referrer">{% endif %}
+{% for part in article.body.split('\n\n') %}<p style="white-space:pre-line">{{part}}</p>{% endfor %}<small>{{article.tags}}</small>
+<div class="links190"><a href="/campaigns">체험단 검색</a><a href="https://keyword-lab.onrender.com/" target="_blank" rel="noopener noreferrer">키워드 설계소 · 후기 키워드 분석, SEO 원고 진단과 블로그 성장 관리 ↗</a></div></section></article>
+{% if rows %}<h2>관련 모집</h2>{% endif %}
+{% else %}<section class="lead190"><h1>{{label}}</h1>
+{% if request.path=='/bloggers' %}<p>리뷰어의 블로그 서로이웃 추가와 SNS 운영 경험 공유를 돕는 커뮤니티입니다. 관심 분야와 채널을 소개하고, 촬영 팁이나 후기 작성 경험을 나누세요.</p><p>회원 전용 글은 커뮤니티 안에서 권한에 따라 볼 수 있습니다. 개인정보를 공개하지 말고 서로의 이웃 신청 의사를 존중해 주세요.</p>
+<div class="links190"><a href="/register?role=reviewer">리뷰어 가입</a><a href="/community">커뮤니티 방문</a><a href="/research/neighbors">서로이웃 이용법</a></div>
+{% elif request.path=='/brands/guide' %}<p>매장 방문이나 제품 배송에 맞춰 공고를 작성하고 리뷰어를 모집하세요. FREE는 월 4건, PRO는 월 30건, PREMIUM은 공고 수 제한 없이 등록할 수 있습니다.</p>
+<h2>첫 모집 절차</h2><ol><li>제공 금액과 원고료, 본인 부담, 필수 채널을 입력합니다.</li><li>모집 기간과 리뷰 기한을 정하고 신청자를 비교해 선정합니다.</li><li>제출된 리뷰와 모집 성과를 확인합니다. 거래 중개 수수료는 0%이며 원고료는 당사자끼리 지급합니다.</li></ol>
+<p>광고주 월 이용료는 FREE 0원, PRO 9,900원, PREMIUM 11,900원입니다. 분야별 홍보 광고는 기본가 기준 7일 42,000원, 14일 79,000원, 30일 159,000원이며 신청 시 잔여 정원과 할인 금액을 확인하세요.</p>
+<div class="links190"><a href="/register?role=advertiser">광고주 가입</a><a href="/campaign/start">무료 공고 등록</a><a href="/plans">요금제</a><a href="/ads">홍보 신청</a></div>
+{% else %}<p>신청부터 리뷰 제출, 광고주 모집과 마케팅 성과 확인까지 필요한 가이드를 찾아보세요.</p>{% endif %}</section>{% endif %}
+{% if rows is defined and rows %}<div class="grid190">{% for r in rows %}<a href="{{r.path}}"><small>{{r.source}} · {{r.deadline or '상시'}}</small><h3>{{r.title}}</h3><p>{{r.region or ''}} {{r.channel or ''}}</p><span>{{(r.benefit or '')|truncate(65)}}</span></a>{% endfor %}</div>{% endif %}
+{% if mode190=='group' %}<nav class="links190">{% if start %}<a href="{{request.path}}{{'?page='~(start//24) if start>24 else ''}}">이전</a>{% endif %}{% if count>start+24 %}<a href="?page={{start//24+2}}">다음</a>{% endif %}</nav>{% endif %}
+{% if articles is defined %}<h2>함께 읽을 가이드</h2><div class="grid190">{% for a in articles %}<a href="/research/{{a.slug}}"><small>{{a.topic}}</small><h3>{{a.title}}</h3><p>{{a.body|truncate(95)}}</p></a>{% endfor %}</div>{% endif %}
+</div>
