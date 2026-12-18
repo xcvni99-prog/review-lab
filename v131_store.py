@@ -48,6 +48,8 @@ def history(c,uid,limit=50):
 def recommendations(c,uid,day=None,limit=12):
     day=day or date.fromisoformat(today());u=c.execute('SELECT * FROM users WHERE id=?',(uid,)).fetchone()
     if not u or u['role']!='reviewer':return []
+    preference=c.execute('SELECT prefs FROM v182_pref WHERE uid=?',(uid,)).fetchone()
+    if preference and json.loads(preference['prefs']).get('off'):return []
     p=c.execute('SELECT categories FROM v05_profiles WHERE uid=?',(uid,)).fetchone()
     cats=set(categories(p['categories']) if p else [])
     if u['category']:cats.add(u['category'])

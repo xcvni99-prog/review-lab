@@ -136,12 +136,14 @@ def install(app,db,page,require,user):
         uid = require('reviewer')['id']
         with db() as c:
             if request.form.get('remove')=='1':
+                c.execute('DELETE FROM v182_interest WHERE cid=? AND reviewer=?',(cid,uid))
                 c.execute('DELETE FROM v152_saved WHERE cid=? AND reviewer=?',(cid,uid))
             else:
                 r = store.one(c,'SELECT * FROM campaigns WHERE id=?',(cid,))
                 m = store.one(c,'SELECT * FROM v05_campaigns WHERE cid=?',(cid,))
                 if not store.campaign_open(r,m):
                     abort(404)
+                c.execute('INSERT INTO v182_interest VALUES(?,?,?) ON CONFLICT(cid,reviewer) DO NOTHING',(cid,uid,store.stamp()))
                 c.execute('INSERT INTO v152_saved(cid,reviewer) VALUES(?,?) ON CONFLICT(cid,reviewer) DO NOTHING',(cid,uid))
         return redirect('/direct/saved' if request.form.get('list') else f'/campaign/{cid}',303)
 

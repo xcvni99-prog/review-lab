@@ -1,0 +1,54 @@
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{token}}">{% endmacro %}
+<nav class="nav18"><a href="/verify">회원 인증</a><a href="/recommend">추천 설정</a><a href="/friends">친구 초대</a><a href="/rewards">이용권</a><a href="/repeat">정기 모집</a></nav>
+{% if section18=='verify' %}
+<h1>회원 인증</h1><section><form method="post">{{csrf()}}<button name="kind" value="이메일">인증 메일 받기</button><a href="/verify/email">메일 코드 입력</a></form></section>
+<section><form class="form18" method="post">{{csrf()}}<h2>SNS 소유권 확인</h2><p>네이버 블로그·클립, 인스타그램, 유튜브, 틱톡, 스레드 프로필 주소를 입력한 뒤 코드를 소개란에 24시간 이내 게시하세요. 승인 후 지워도 됩니다. 방문자 수는 본인 입력 정보입니다.</p><input name="url" type="url" required placeholder="https://blog.naver.com/아이디"><button name="kind" value="SNS">일회용 코드 발급</button></form></section>
+{% if u.role=='advertiser' %}<section><h2>사업자 서류 확인</h2>{% if options.proof %}<form class="form18" method="post" enctype="multipart/form-data">{{csrf()}}{% for k,label in [('company','상호'),('number','사업자등록번호'),('representative','대표자'),('address','소재지')] %}<label>{{label}}<input name="{{k}}" required maxlength="100"></label>{% endfor %}<label>사업자등록증 · 주민등록번호 등 불필요한 정보는 가려 주세요<input type="file" name="proof" accept="image/jpeg,image/png,image/webp" required></label><p>관리자가 사업자 확인에만 사용합니다. 제출 자료는 검토 종료 또는 철회 시 삭제하며 7일 만료 시 다음 정리 시점에 삭제합니다. 번호의 중복 확인용 해시와 처리 기록은 유지합니다. 동의하지 않으면 인증을 신청할 수 없습니다.</p><label><input name="agree" type="checkbox" required>수집 및 이용에 동의합니다</label><button name="kind" value="사업자">신청</button></form>{% else %}개인정보 처리 및 저장 한도 확인 전에는 서류를 받지 않습니다.{% endif %}</section>{% endif %}
+{% for r in rows %}<section>{{r.kind}} · {{r.state if r.state!='대기' or r.expires>now else '만료'}} {{r.note}}
+{% if r.state=='대기' and r.expires>now %}{% if r.kind=='SNS' %}<p>소개란에 게시할 코드 <b>체험단설계소-{{r.code}}</b></p>{% endif %}<form method="post">{{csrf()}}<input type="hidden" name="id" value="{{r.id}}"><button name="kind" value="withdraw">신청 철회</button></form>{% endif %}</section>{% endfor %}
+{% elif section18=='email' %}<form method="post">{{csrf()}}<input name="code" placeholder="메일로 받은 코드" required><button>이메일 확인 완료</button></form>
+{% elif section18=='admin' %}
+<h1>회원 인증 및 운영 관리</h1>
+<section><form method="post" class="form18">{{csrf()}}
+{% set pct=used*100/options.capacity if options.capacity else 0 %}<strong>{{used}} 바이트 사용 · {{pct|round(1)}}% {{'제한' if pct>=95 else '경고' if pct>=85 else '주의' if pct>=70 else ''}}</strong>
+<label>기존 DB 미디어 예산(MiB) · 0은 업로드 중지<input type="number" min="0" max="100" name="capacity" value="{{options.capacity//1048576}}" required></label>
+<label><input type="checkbox" name="confirmed">무료 DB 용량·전송량과 초과 과금 방지를 확인했습니다.</label>
+<label><input type="checkbox" name="proof" {% if options.proof %}checked{% endif %}>개인정보 처리방침 검토 완료 및 사업자 서류 접수</label>
+<label><input type="checkbox" name="rewards" {% if options.rewards %}checked{% endif %}>신규 초대 이용권 발급 허용</label><button>저장</button></form></section>
+{% for r in rows %}<section><form method="post" class="form18">{{csrf()}}<input type="hidden" name="id" value="{{r.id}}">회원 #{{r.uid}} · {{r.kind}} · {{r.state}} · {{r.url}}
+{% if r.state=='대기' %}{% if r.kind=='사업자' %}<a target="_blank" rel="noreferrer" href="/admin/verification/{{r.id}}/document">비공개 서류 열람</a>{% else %}대조 코드 · 체험단설계소-{{r.code}}{% endif %}{% endif %}
+<input name="note" maxlength="200" placeholder="회원에게 안내할 사유 · 개인정보 제외">
+{% for op in (['승인','보완','반려'] if r.state=='대기' else ['취소']) %}<button name="action" value="{{op}}">{{op}}</button>{% endfor %}</form></section>{% endfor %}
+<section><h2>최근 이용권 100건</h2><p>이번 달 지급 {{issued}}건 · 누적 초대 가입 {{stats.total}}명 · 제3자 직접 협업 완료 {{stats.complete or 0}}명 · 완료율 {{'%.1f%%'|format(100*(stats.complete or 0)/stats.total) if stats.total else '집계 전'}}</p>{% for r in vouchers %}<form method="post">{{csrf()}}<input type="hidden" name="id" value="{{r.id}}">#{{r.uid}} · {{r.earned}} {{r.plan}} {{r.days}}일 {{r.state}} {% if r.state=='검토' %}<button name="action" value="지급 승인">지급 승인</button>{% endif %}{% if r.state!='회수' %}<button name="action" value="회수">회수</button>{% endif %}</form>{% endfor %}</section>
+<section><h2>최근 열람·처리 기록</h2>{% for r in logs %}<p>{{r.stamp}} · 관리자 #{{r.actor}} · {{r.action}} · {{r.id}}</p>{% endfor %}</section>
+{% elif section18=='recommend' %}
+<h1>나의 추천 설정</h1>
+<section><form class="form18" method="post">{{csrf()}}<p>여러 항목은 쉼표로 구분하세요. 일정은 공고 장소·시간 문구가 일치할 때 동점 정렬에 사용합니다.</p>
+{% for k,label in labels.items() %}<label>{{label}}<input name="{{k}}" maxlength="160" value="{{prefs.get(k,'')}}"></label>{% endfor %}
+<label><input type="checkbox" name="off" {% if prefs.off %}checked{% endif %}>개인화 추천 끄기</label><label><input type="checkbox" name="consent" {% if prefs.consent %}checked{% endif %}>기존 협업 광고주의 정기 모집 제안 받기</label><button>저장</button></form>
+<form method="post">{{csrf()}}<button name="reset">추천에 사용하는 신청 이력 초기화</button></form></section>
+{% include "suggest18.html" %}
+{% elif section18=='rewards' %}
+<h1>초대 이용권</h1><p>이번 달 추천인 보상 {{month}} / 5명</p><section><p>친구 링크로 가입 후 <a href="/verify">SNS 소유권 또는 사업자 확인</a>을 마치면 리뷰어 PRO 7일, 광고주 PRO 14일입니다. 기존 가입 이벤트 수혜자는 제외됩니다.</p>
+<p>초대한 친구가 제3자와 설계소 공고 리뷰 제출과 협업을 완료하면 1명당 PREMIUM 7일입니다. 하루 세 번째부터는 관리자 확인 후 지급합니다. 지급일 기준 월 5명, 연 15명까지 한 번에 한 건씩 받으세요. 구독과 체험 혜택이 끝난 뒤 사용 가능합니다.</p>
+<form method="post">{{csrf()}}<button>자격 확인 및 이용권 받기</button></form><a href="/friends">친구 초대하기</a></section>
+{% for r in rows %}<section>{{r.earned}} · {{r.plan}} {{r.days}}일 · {{'만료' if r.state=='사용' and r.ends<=now else r.state}} {% if r.ends %} · 종료 {{display(r.ends)}}{% endif %}
+{% if r.state=='보관' and u.plan=='FREE' %}<form method="post">{{csrf()}}<button name="activate" value="{{r.id}}">지금 사용하기</button></form>{% endif %}</section>{% else %}<section>지급된 이용권이 없습니다.</section>{% endfor %}
+{% elif section18=='repeat' %}
+<h1>정기 모집 관리</h1>
+{% if u.plan!='FREE' %}<section><form method="post" class="form18">{{csrf()}}<input type="hidden" name="series" value="{{form.get('series','')}}">
+<label>원본 공고<select name="cid" required>{% for a in campaigns %}<option value="{{a.id}}" {% if a.id|string==form.get('cid',request.args.get('cid'))|string %}selected{% endif %}>#{{a.id}} {{a.title}} · {{a.capacity}}명</option>{% endfor %}</select></label>
+<p>매 회차 등록 시 원본의 최신 내용과 이미지를 사용합니다. 모집일 이후 첫 홈·직접 모집·정기 모집 화면 조회 시 요금제 및 월 한도를 확인합니다. 마감이 지났다면 재설정이 필요합니다.</p>
+<label>첫 모집일<input type="date" name="anchor" min="{{today}}" value="{{form.get('anchor',today)}}" required></label>
+<label>주기<select name="cycle">{% for k in ['월','주','격주','직접'] %}<option {% if form.get('cycle')==k %}selected{% endif %}>{{k}}</option>{% endfor %}</select></label>
+{% for k,label,n in [('interval','직접 지정 주기(일)',7),('duration','모집 기간(일)',7),('gap','마감 후 발표까지(일)',2),('period','체험 기간(일)',14),('grace','체험 후 리뷰 기한(일)',7),('capacity','모집 인원',10),('count','반복 횟수 · 0은 중지 또는 종료일까지',3)] %}<label>{{label}}<input type="number" required name="{{k}}" min="{{0 if k=='count' else 1}}" value="{{form.get(k,n)}}"></label>{% endfor %}
+<label>마지막 모집 시작일(선택)<input name="end" type="date" value="{{form.get('end','')}}"></label>
+<label><input name="notify" type="checkbox" {% if form.notify %}checked{% endif %}>모집 3일 전부터 알림 표시</label>
+<label><input name="send" type="checkbox" {% if form.send %}checked{% endif %}>수신에 동의한 즐겨찾기 리뷰어에게 자동 제안(기존 한도 이내, 회차당 최대 30명)</label>
+<button name="op" value="preview">일정 미리보기</button><button name="op" value="save">예약 저장</button></form>
+{% for p in preview %}<p>모집 {{p.opens}} ~ {{p.closes}} · 발표 {{p.announce}} · 체험 {{p.experience}} ~ {{p.finish}} · 제출 {{p.due}}</p>{% endfor %}</section>{% else %}<section>예약 등록은 PRO 이상 이용할 수 있습니다.</section>{% endif %}
+<section><h2>예약 목록</h2>{% for t in series %}<p>원본 #{{t.cid}} · {{t.seq}}회 모집 · {{t.state}}</p>{% if t.state not in ['완료','취소'] %}<form method="post">{{csrf()}}<input type="hidden" name="id" value="{{t.id}}">{{t.next_day}} · <a href="/repeat?edit={{t.id}}">수정</a>
+<button name="op" value="{{'중지' if t.state=='예약' else '예약'}}">{{'일시 중지' if t.state=='예약' else '재개'}}</button><button name="op" value="취소">남은 예약 취소</button></form>{% endif %}{% endfor %}</section>
+<section><h2>이전 협업 리뷰어</h2>{% for t in contacts %}<form method="post">{{csrf()}}<input type="hidden" name="target" value="{{t.reviewer}}">{{t.name}} · 완료 {{t.total}}회 · 평점 {{t.rating or '미집계'}} · <a href="/collaboration/jobs/{{t.jid}}">최근 협업</a> · <a href="/collaboration/offer/{{t.reviewer}}">다시 제안</a><select name="flag">{% for flag in ['일반','즐겨찾기','제외'] %}<option {% if t.flag==flag %}selected{% endif %}>{{flag}}</option>{% endfor %}</select><button name="op" value="flag">저장</button></form>{% endfor %}</section>
+<section><h2>회차별 성과</h2>{% for r in rounds %}<p><a href="/campaign/{{r.cid}}/stats">{{r.title}} · {{r.seq}}차</a>{% if r.delta is not none %} · 직전 회차 대비 신청 {{'%+d'|format(r.delta)}}명{% endif %} · 조회 {{r.views or 0}} · 신청 {{r.applications}} / 모집 {{r.capacity}}명 · 경쟁률 {{'%.2f'|format(r.applications/r.capacity)}}:1 · 신청 전환 {{'%.1f%%'|format(100*r.applications/r.views) if r.views else '집계 전'}} · 리뷰 완료 {{r.done}}건 · 완료율 {{'%.1f%%'|format(100*r.done/r.selected) if r.selected else '집계 전'}}</p>{% endfor %}</section>
+{% endif %}

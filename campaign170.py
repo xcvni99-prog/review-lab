@@ -63,6 +63,7 @@ def details(form,channel,closes):
         src=form.get(f'photo{i}','').strip()
         if not src:
             continue
+        if src.startswith("/photo/"):continue
         parsed=urlsplit(src)
         if (len(src)>1500 or parsed.scheme!='https' or parsed.netloc!=parsed.hostname
                 or not re.fullmatch(r'(?:[a-z0-9-]+\.)+[a-z]{2,63}',parsed.hostname or '')
@@ -88,7 +89,9 @@ def details(form,channel,closes):
 
 
 def save(c,cid,values,meta):
+    import lab18
     d=details(request.form,values[2],meta[1])
+    lab18.photos(c,cid,d)
     c.execute("""INSERT INTO v170_details(cid,kind,channels,payload,revision) VALUES(?,?,?,?,1)
         ON CONFLICT(cid) DO UPDATE SET kind=excluded.kind,channels=excluded.channels,
         payload=excluded.payload,revision=v170_details.revision+1""",

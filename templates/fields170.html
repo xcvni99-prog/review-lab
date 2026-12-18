@@ -10,7 +10,7 @@
 <label>본인 부담금·배송비<input name="expenses" maxlength="300" value="{{x.expenses}}"></label>
 <label>방문 장소·가능 시간<input name="venue" maxlength="300" value="{{x.venue}}"></label>
 <p>사용 권한이 있는 공개 HTTPS 이미지 주소만 입력하세요. 개인정보와 만료되는 링크는 제외하세요.</p>
-{% for i in range(4) %}<label>{{'대표 사진' if i==0 else '상세 사진 '~i}}<input type="url" name="photo{{i}}" placeholder="https://" maxlength="1500" value="{{x.get('images',[])[i]|default('')}}"></label>{% endfor %}
+{% for i in range(4) %}<label>{{'대표 사진' if i==0 else '상세 사진 '~i}}<input type="text" name="photo{{i}}" placeholder="https://" maxlength="1500" value="{{x.get('images',[])[i]|default('')}}"></label>{% endfor %}
 {% for k,label in schedule170 %}<label>{{label}}<input type="date" name="{{k}}" value="{{x.get(k,'')}}"></label>{% endfor %}
 </fieldset>
 <fieldset class="lab17" data-step="2"><legend>리뷰 작성 안내</legend>

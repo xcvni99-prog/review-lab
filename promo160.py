@@ -40,6 +40,9 @@ def member(c,u):
     if not u:
         return u
     grant = c.execute('SELECT * FROM v160_grants WHERE uid=?',(u['id'],)).fetchone()
+    voucher=c.execute("SELECT plan,ends FROM v183_voucher WHERE uid=? AND state='사용' AND ends>? ORDER BY ends DESC LIMIT 1",(u['id'],now())).fetchone()
+    if voucher and (not grant or grant['expires']<=now() or tier(voucher['plan'])>tier(grant['plan'])):
+        grant=dict(plan=voucher['plan'],expires=voucher['ends'],badge='친구 초대')
     if not grant:
         return u
     active = grant['expires']>now()

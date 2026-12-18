@@ -21,6 +21,8 @@ SCHEMAS=(
 
 def migrate(c,pg=False):
     import campaign170, workspace17
+    import lab18
+    lab18.migrate(c)
     promo160.migrate(c)
     campaign170.migrate(c)
     workspace17.migrate(c)

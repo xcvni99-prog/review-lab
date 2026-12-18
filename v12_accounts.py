@@ -62,11 +62,14 @@ def consume(c,token,password_hash,now=None):
     c.execute('INSERT INTO v12_session_version(uid,version) VALUES(?,1) ON CONFLICT(uid) DO UPDATE SET version=v12_session_version.version+1',(uid,))
     return True
 
-def send_reset(email,token):
+def send_reset(email,token,verify=False):
     host=os.getenv('SMTP_HOST','smtp.gmail.com');sender=os.getenv('SMTP_USER','');password=os.getenv('SMTP_PASSWORD','')
     if not sender or not password:raise RuntimeError('SMTP credentials unavailable')
     url='https://review-lab.onrender.com/reset-password?token='+token
     msg=EmailMessage();msg['Subject']='체험단 설계소 비밀번호 재설정';msg['From']=sender;msg['To']=email
     msg.set_content('30분 안에 다음 링크에서 새 비밀번호를 설정하세요. 요청하지 않았다면 무시하세요.\n'+url)
+    if verify:
+        msg.replace_header('Subject','체험단 설계소 이메일 확인')
+        msg.set_content('로그인 후 30분 안에 https://review-lab.onrender.com/verify/email 에서 입력할 코드 · '+token)
     with smtplib.SMTP_SSL(host,int(os.getenv('SMTP_PORT','465')),timeout=10,context=ssl.create_default_context()) as smtp:
         smtp.login(sender,password);smtp.send_message(msg)
