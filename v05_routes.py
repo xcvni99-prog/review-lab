@@ -255,6 +255,10 @@ def install(app,db,page,require,user,admin_allowed):
             if not r:abort(404)
             x=campaign170.get(c,cid)
             x["verified"]=lab18.badges(c,r["owner"])
+            x["updated"]=s.one(c,"SELECT MAX(recorded) AS stamp FROM v173_terms WHERE cid=? AND reviewer=0",(cid,))["stamp"] or str(r["created"])
+            x["similar"]=c.execute("""SELECT b.id,b.title FROM campaigns b JOIN v05_campaigns w ON w.cid=b.id
+                WHERE b.id<>? AND w.status='open' AND w.opens<=? AND w.closes>=? AND (b.category=? OR b.region=?)
+                ORDER BY b.id DESC LIMIT 3""",(cid,s.today(),s.today(),r['category'],r['region'])).fetchall()
             own=bool(u and u['id']==r['owner']);a=s.one(c,'SELECT * FROM v05_applications WHERE cid=? AND reviewer=?',(cid,u['id'] if u else 0))
             if m and m['opens']>s.today() and not own:abort(404)
             saved=bool(u and u['role']=='reviewer' and s.one(c,'SELECT cid FROM v152_saved WHERE cid=? AND reviewer=?',(cid,u['id'])))

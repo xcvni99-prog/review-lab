@@ -1,6 +1,6 @@
 {% if x.images %}<div class="gallery17">{% for src in x.images %}<img src="{{src}}" loading="lazy" referrerpolicy="no-referrer" alt="{{r.title}} 사진 {{loop.index}}" onerror="this.hidden=true">{% endfor %}</div>{% endif %}
 <section class="info17">{% if own and u.plan!="FREE" %}<div class="nav18"><a href="/campaign/new?copy={{r.id}}">다시 모집하기</a><a href="/repeat?cid={{r.id}}">정기 모집 설정</a></div>{% endif %}{% if own or a %}<a href="/terms/{{r.id}}">신청 조건 및 변경 이력</a>{% endif %}{% if u %}<form method="post" action="/discover"><input type="hidden" name="csrf" value="{{token}}"><button name="ref" value="{{r.id}}">비교 담기</button></form>{% endif %}
-<div class="chips17"><b>직접 모집</b>{% for badge in x.verified %}<b>{{badge}}</b>{% endfor %}{% if x.kind %}<b>{{x.kind}}</b>{% endif %}<b>{{x.get('channels',[r.channel])|join(' · ')}}{% if x.get('channels',[])|length>1 %} ({{x.mode}}){% endif %}</b>
+<div class="chips17"><b>직접 모집</b><span>체험단 설계소 · 공고 정보 {{x.updated[:10]}}</span>{% for badge in x.verified %}<b>{{badge}}</b>{% endfor %}{% if x.kind %}<b>{{x.kind}}</b>{% endif %}<b>{{x.get('channels',[r.channel])|join(' · ')}}{% if x.get('channels',[])|length>1 %} ({{x.mode}}){% endif %}</b>
 {% if r.capacity %}<b>경쟁률 {{'%.2f'|format(n/r.capacity)}}:1</b>{% endif %}</div>
 {% if x.get('value') is not none %}<p>제공 상당액 {{'{:,}'.format(x.value)}}원 · 광고주 입력</p>{% endif %}
 {% if x.expenses %}<p>본인 부담 · {{x.expenses}}</p>{% endif %}
@@ -10,4 +10,5 @@
 {% if x.mission %}<p style="white-space:pre-wrap">{{x.mission}}</p>{% endif %}
 {% for k,label in [('photos','사진'),('videos','영상'),('words','글자 수')] if x.get(k) %}<span>{{label}} {{x[k]}} 이상　</span>{% endfor %}
 {% if opened and not own %}<a class="btn apply17" href="#participate17">신청·관심 안내 ↓</a>{% endif %}
+{% if x.similar %}<details><summary>관련 모집 보기</summary>{% for other in x.similar %}<p><a href="/campaign/{{other.id}}">{{other.title}}</a></p>{% endfor %}</details>{% endif %}
 </section>

@@ -1,0 +1,34 @@
+{% macro fields(op) %}<input type="hidden" name="csrf" value="{{token}}"><input type="hidden" name="op" value="{{op}}">{% endmacro %}
+<div class="o190"><h1>SEO 관리센터</h1><section class="lead190"><h2>사이트 제출 준비</h2>
+<p>사이트 주소 https://review-lab.onrender.com/</p><p>사이트맵 https://review-lab.onrender.com/sitemap.xml</p>
+<nav class="links190"><a href="/robots.txt">로봇 규칙</a><a href="/sitemap.xml">사이트맵 XML</a><a href="https://searchadvisor.naver.com/console/board">네이버</a><a href="https://search.google.com/search-console">Google</a><a href="https://www.bing.com/webmasters/">Bing</a></nav>
+<p id="check190">공개 응답 확인 중</p>
+<script>
+(async()=>{const out=document.querySelector('#check190');try{
+ const [r,s]=await Promise.all(['/robots.txt','/sitemap.xml'].map(x=>fetch(x,{credentials:'omit'})));
+ const doc=new DOMParser().parseFromString(await s.text(),'application/xml');
+ out.textContent='robots.txt '+r.status+' · 사이트맵 선언 '+((await r.text()).includes('Sitemap: https://review-lab.onrender.com/sitemap.xml')?'확인':'누락')+' · XML '+s.status+' · '+(doc.querySelector('parsererror')?'오류':doc.getElementsByTagName('loc').length+'개 주소');
+}catch{out.textContent='공개 응답 검사 실패';}})();
+</script></section>
+<section><h2>소유권 인증</h2><p>사이트 소유자의 공식 인증값만 등록하세요. 메타태그 content 값과 확인 파일은 공개됩니다. 비밀번호·API 키를 입력하지 마세요. 모두 지운 뒤 저장하면 해당 인증이 중단됩니다.</p>
+{% for engine,name in engines.items() %}{% set x=tokens.get(engine,{}) %}<details><summary>{{name}} · {{'설정됨' if x.token or x.filename else '연결 대기'}}</summary>
+<form method="post">{{fields('verify')}}<input name="engine" type="hidden" value="{{engine}}"><label>메타태그 content<input name="token_value" value="{{x.token}}"></label>
+<label>파일명<input name="filename" value="{{x.filename}}" placeholder="{{'BingSiteAuth.xml' if engine=='bing' else engine~'발급코드.html'}}"></label>
+<label>발급된 파일 본문<textarea name="file_body">{{x.body}}</textarea></label><button>인증 정보 저장</button></form>
+{% if x.filename %}<a href="/{{x.filename}}">파일 응답 확인</a>{% endif %}</details>{% endfor %}</section>
+<section id="write"><h2>체험단 정보 연구소</h2><a href="/admin/seo#write">새 글 작성</a>
+<form method="post">{{fields('article')}}<input type="hidden" name="original" value="{{editing.slug}}">{% for k,l in [('slug','주소 · 영문 소문자, 숫자, 하이픈'),('title','제목'),('topic','카테고리'),('tags','태그'),('headline','SEO 제목'),('summary','검색 설명'),('image','대표 이미지 HTTPS 주소'),('listing','관련 공고 또는 분류 경로'),('related','관련 글 주소 끝부분 · 쉼표 구분')] %}
+<label>{{l}}<input name="{{k}}" value="{{editing.get(k,'')}}" {% if k in ['title','slug'] %}required{% endif %} {% if k=='slug' and editing %}readonly{% endif %}></label>{% endfor %}
+<label>본문<textarea name="body" required>{{editing.body}}</textarea></label>
+<select name="state" aria-label="공개 상태">{% for k,label in [('draft','임시저장'),('private','비공개'),('public','공개'),('scheduled','예약 발행')] %}<option value="{{k}}" {% if editing.state==k %}selected{% endif %}>{{label}}</option>{% endfor %}</select>
+<label>예약 시각 · 한국 시간<input type="datetime-local" name="publish" value="{{editing.publish}}"></label><button>글 저장</button></form>
+{% for a in articles %}<form method="post" class="compact190">{{fields('article')}}<input type="hidden" name="slug" value="{{a.slug}}">{{'공개' if a.slug in active else a.state}} · {{a.title}} <a href="?edit={{a.slug}}#write">수정</a> <a href="/admin/seo/preview/{{a.slug}}">미리보기</a><button name="state" value="deleted" onclick="return confirm('이 글을 삭제할까요?')">삭제</button></form>{% endfor %}</section>
+<section><h2>공개 및 색인 후보 진단</h2><p>연구소·소개·공고 후보 {{urls|length}}개 · 외부 중복 대표 처리 {{aliases|length}}건 · 마감 또는 숨김 외부 공고 {{retired}}건 제외</p><p>카테고리는 3건, 세부 지역은 5건 이상부터 제출합니다. 검색엔진의 실제 색인 여부는 각 관리 도구에서 확인하세요.</p>
+<details><summary>지역·유형·분야·채널 관리</summary>{% for path,label in labels.items() %}<form method="post" class="compact190">{{fields('toggle')}}<input type="hidden" name="path" value="{{path}}"><a href="{{path}}">{{label}}</a> {{groups.get(path,[])|length}}건 · {{'후보' if path in urls else '제외'}}<button name="hide" value="{{'' if path in hidden else '1'}}">{{'복원' if path in hidden else '색인 제외'}}</button></form>{% endfor %}</details>
+<button id="audit190" type="button">공개 페이지 표본 점검</button><p>시작 화면·정보 연구소·모집 목록 등 최대 12개의 초기 HTML과 내부 링크 최대 20개를 비로그인으로 검사합니다.</p>
+<div id="results190" aria-live="polite"></div><script defer src="/static/audit190.js"></script>
+<details><summary>메타·대표 주소 및 연결 진단 {{issues|length}}건</summary>{% for issue in issues %}<p>{{issue}}</p>{% endfor %}</details>
+<details><summary>검색 후보 주소 · 최대 300개</summary>{% for path,pair in urls.items() %}{% if loop.index<=300 %}<p><a href="{{path}}">{{path}}</a> · {{pair[0].title}}</p>{% endif %}{% endfor %}</details></section>
+<section><h2>검색 성과 보고서</h2><p>공식 도구에서 내려받은 일별 CSV를 아래 열 순서로 맞춰 올리세요. 공개 경로와 검색어별 집계 1행, UTF-8, 최대 1MB. 같은 날짜·엔진·경로·검색어는 갱신됩니다. 검색어에 개인정보가 있으면 제거하세요.</p><code>path,query,impressions,clicks,position</code>
+<form method="post" enctype="multipart/form-data">{{fields('import')}}<select name="engine" aria-label="검색엔진">{% for k in engines %}<option>{{k}}</option>{% endfor %}</select><input aria-label="집계일" type="date" name="day" required><input name="csv" type="file" accept=".csv" required><button>보고서 가져오기</button></form>
+{% for k,title in [('engine','검색엔진'),('keyword','유입 검색어'),('path','유입 상위 공고·페이지')] %}<h3>{{title}}</h3>{% for r in metrics[k] %}<p>{{r.label or '미제공'}} · 노출 {{r.views}} · 클릭 {{r.clicks}} · CTR {{'%.2f%%'|format(100*r.clicks/r.views) if r.views else '—'}} · 평균 순위 {{'%.2f'|format(r.pos) if r.pos is not none else '—'}}</p>{% else %}연결 대기 · 가져온 보고서 없음{% endfor %}{% endfor %}</section></div>
