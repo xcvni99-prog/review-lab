@@ -35,13 +35,13 @@ def test_ad_preview_all_products(db,role,plan,days):
     member(db,1,role,plan);u=db.execute('SELECT * FROM users WHERE id=1').fetchone()
     info=a.preview(db,u,'뷰티',store.today(),days)
     assert info['price']==p.ad_price(role,days,plan) and info['available']==p.AD_SLOTS[role]
-    assert info['saving']==p.AD_PRICES[role][days]-info['price'] and len(info['locations'])==(1 if role=='reviewer' else 2)
+    assert info['saving']==p.AD_PRICES[role][days]-info['price'] and len(info['locations'])==(1 if role=='reviewer' else 3)
     assert db.execute('SELECT COUNT(*) FROM v05_ads').fetchone()[0]==0
 
 def test_preview_reservations(db):
     member(db,1,'advertiser');member(db,2,'advertiser');u=db.execute('SELECT * FROM users WHERE id=2').fetchone()
     store.request_ad(db,1,'뷰티',7,store.today())
-    assert a.preview(db,u,'뷰티',store.today(),7)['available']==0
+    assert a.preview(db,u,'뷰티',store.today(),7)['available']==2
     assert db.execute('SELECT COUNT(*) FROM v05_ads').fetchone()[0]==1
     with pytest.raises(ValueError):a.preview(db,u,'뷰티','2020-01-01',7)
     with pytest.raises(ValueError):a.preview(db,u,'뷰티',store.today(),5)

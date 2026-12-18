@@ -8,7 +8,7 @@ CATEGORIES = ('맛집','뷰티','패션','여행','생활','육아','IT·테크'
 PRICES = {'reviewer': (0,8900,10900), 'advertiser': (0,9900,11900)}
 AD_PRICES = {'reviewer': {5:25000,7:33000,14:63000,30:129000}, 'advertiser': {7:42000,14:79000,30:159000}}
 AD_DAILY = {'reviewer':5000,'advertiser':6000}
-AD_SLOTS = {'reviewer':3,'advertiser':1}
+AD_SLOTS = {'reviewer':5,'advertiser':3}
 DISCOUNTS = {'FREE':0,'PRO':3,'PREMIUM':5}
 LIMITS = {'portfolio':(3,20,None),'campaign':(4,30,None),'template':(0,5,None),'brand':(1,5,None),'reviewer_proposal':(0,30,None),'advertiser_proposal':(5,100,500)}
 KST = timezone(timedelta(hours=9))

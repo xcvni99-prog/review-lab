@@ -1,0 +1,32 @@
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{token}}">{% endmacro %}
+{% macro rate(x,n) %}{{'%.1f%%'|format(100*x/n) if n else '—'}}{% endmacro %}
+{% macro stats(x) %}노출 {{x.views}} · 클릭 {{x.profiles+x.visits}} · CTR {{rate(x.profiles+x.visits,x.views)}}<br>
+프로필 이동 {{x.profiles}} · 공고 이동 {{x.visits}} · 신청 {{x.applies}}{% endmacro %}
+<h1>{{'광고 매출·판매율 관리센터' if manager else '내 광고 성과'}}</h1>
+<a href="{{'/admin/ads' if manager else '/ads'}}">광고 관리로 돌아가기</a>
+{% if manager %}
+<section><h2>그로블 광고 순매출 · 누적</h2><h3>{{'{:,}'.format(revenue)}}원</h3>
+<p>결제 원장 기준 · 환불 차감 · 수동 승인 제외</p>
+<p>재구매율 {{rate(repeat,buyers)}} · 순결제 광고 2건 이상 {{repeat}}명 / 구매자 {{buyers}}명</p></section>
+<section><h2>오늘의 판매 현황 · {{today}}</h2>
+<p>정원 {{inventory|sum(attribute='cap')}} · 판매 {{inventory|sum(attribute='sold')}} · 대기 {{inventory|sum(attribute='pending')}} · 공실 {{inventory|sum(attribute='vacant')}}</p>
+<p>판매율은 수동 승인과 일시정지를 포함한 집행 승인 수 기준입니다. 노출 차이는 오늘 집행 중인 광고의 최대·최소 노출 차이입니다.</p>
+{% for x in inventory %}<details><summary>{{'광고주' if x.role=='advertiser' else '리뷰어'}} · {{x.category}} · {{x.sold}}/{{x.cap}} ({{rate(x.sold,x.cap)}}) · 공실 {{x.vacant}}</summary>
+<p>예약 대기 {{x.pending}} · 누적 순매출 {{'{:,}'.format(x.net)}}원 · 노출 차이 {{x.spread if x.spread!=none else '비교 대상 없음'}}</p>
+<form method="post">{{csrf()}}<input type="hidden" name="op" value="cap"><input type="hidden" name="category" value="{{x.category}}"><input type="hidden" name="role" value="{{x.role}}">
+<label>정원 (최대 {{x.limit}})<input type="number" name="slots" min="1" max="{{x.limit}}" value="{{x.cap}}" required></label><button>정원 저장</button></form></details>{% endfor %}</section>
+<section><h2>7일 이내 종료 예정</h2>{% for a in results if a.status=='active' and a.starts<=today and 0<a.remaining<=7 %}<p><a href="#ad-{{a.id}}">{{a.name}} · {{a.category}} · {{a.remaining}}일 남음</a></p>{% else %}없음{% endfor %}</section>
+{% endif %}
+<h2>광고별 성과</h2>
+<p>새 집계 도입 이후 · 카드 50% 이상 1초 노출 · 같은 세션에서 광고별 동일 행동은 30분간 한 번 집계합니다. 신청은 공고 이동 후 30분 이내 같은 세션의 첫 신청입니다.</p>
+{% for a in results %}<section id="ad-{{a.id}}">
+<h3>#{{a.id}} · {{a.name}} · {{'광고주' if a.role=='advertiser' else '리뷰어'}} · {{a.category}}</h3>
+<p>{{a.starts}} ~ {{a.ends}} (종료일 제외) · {{a.days}}일 ·
+{% if a.status in ('stopped','rejected') %}중단 또는 반려{% elif not a.remaining %}기간 종료{% elif a.status=='pending' %}승인 대기{% else %}{{'일시정지' if a.paused else ('시작 예정' if a.starts>today else '집행 중')}} · 잔여 {{a.remaining}}일{% endif %}</p>
+<p>{{stats(a)}}</p>
+<details><summary>일별 성과 · 한국 시간</summary>{% for d in a.daily %}<p><b>{{d.day}}</b><br>{{stats(d)}}</p>{% else %}집계된 활동이 없습니다.{% endfor %}</details>
+{% if manager %}<p>누적 순매출 {{'{:,}'.format(a.net)}}원</p>
+{% if a.status=='active' and a.remaining and a.paid_at %}<form method="post">{{csrf()}}<input type="hidden" name="aid" value="{{a.id}}">
+<button name="op" value="{{'resume' if a.paused else 'pause'}}">{{'노출 재개' if a.paused else '노출 일시정지'}}</button> 정원과 종료일은 유지됩니다.</form>{% endif %}
+{% else %}<a class="btn light" href="{{a.renew}}">같은 분야·기간 재신청 미리보기</a><p>현재 업종·등급과 잔여 자리 기준으로 다시 확인합니다.</p>{% endif %}
+</section>{% else %}<section>광고 내역이 없습니다.</section>{% endfor %}

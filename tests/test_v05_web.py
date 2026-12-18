@@ -150,6 +150,11 @@ def test_v05_ads_admin_slots_price_and_clicks(service):
     assert '/ads/'+str(rid)+'/visit' in html(ad,'/reviewers?category=뷰티')
     assert ad.get('/ads/'+str(rid)+'/visit').status_code==302
     with service.db() as db:
+        row=db.execute('SELECT * FROM v05_ads WHERE id=?',(rid,)).fetchone()
+        assert row['clicks']==row['impressions']==0
+    assert post(other,'/ads/'+str(rid)+'/view').status_code==204
+    assert other.get('/ads/'+str(rid)+'/visit').status_code==302
+    with service.db() as db:
         row=db.execute('SELECT * FROM v05_ads WHERE id=?',(rid,)).fetchone();assert row['clicks']==1 and row['impressions']>=1
     assert post(ad,'/admin/ads',id=rid,status='stopped').status_code==302
     assert ad.get('/ads/'+str(rid)+'/visit').status_code==404
@@ -158,6 +163,7 @@ def test_v05_ads_admin_slots_price_and_clicks(service):
     assert post(c,'/admin/members',uid=uid,plan='FREE').status_code==403
     assert '23,800원' in html(c,'/ads?category=뷰티')
     assert post(other,'/ads',category='뷰티',days='7',starts=store.today()).status_code==302
+    assert post(ad,'/ads',category='뷰티',days='7',starts=store.today()).status_code==302
     assert post(ad,'/ads',category='뷰티',days='7',starts=store.today()).status_code==400
     with service.db() as db:aid2=db.execute('SELECT id FROM v05_ads WHERE uid=?',(oid,)).fetchone()['id']
     assert post(ad,'/admin/ads',id=aid2,status='active',payment_confirmed='1').status_code==302

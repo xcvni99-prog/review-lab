@@ -130,7 +130,7 @@ def test_unlimited_favorites_and_isolation(db):
     s.save_favorite(db,1,4,True)
     assert s.count(db,'SELECT COUNT(*) AS n FROM v05_favorite_reviewers WHERE uid=2')==1
 
-@pytest.mark.parametrize('role,slots,days',[('reviewer',3,5),('advertiser',1,7)])
+@pytest.mark.parametrize('role,slots,days',[('reviewer',5,5),('advertiser',3,7)])
 def test_ad_slots_pending_active_end_and_price(db,role,slots,days):
     start=s.today();end=(date.fromisoformat(start)+timedelta(days=days)).isoformat()
     ids=[]
@@ -198,6 +198,9 @@ def test_ad_simultaneous_booking_sqlite(tmp_path):
         c.execute("CREATE TABLE users(id INTEGER PRIMARY KEY, role TEXT, plan TEXT, public INTEGER)")
         c.executemany("INSERT INTO users VALUES(?, 'advertiser','FREE',1)",[(1,),(2,)])
         s.migrate(c)
+        for uid in (3,4):
+            c.execute("INSERT INTO users VALUES(?,'advertiser','FREE',1)",(uid,))
+            s.request_ad(c,uid,'뷰티',7,s.today())
     gate=Barrier(2)
     def book(uid):
         c=sqlite3.connect(path,timeout=10);c.row_factory=sqlite3.Row
@@ -209,4 +212,4 @@ def test_ad_simultaneous_booking_sqlite(tmp_path):
         finally:c.close()
     with ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(book,[1,2]))
     assert sorted(results)==['success','광고 정원 마감']
-    with sqlite3.connect(path) as c:assert c.execute('SELECT COUNT(*) FROM v05_ads').fetchone()[0]==1
+    with sqlite3.connect(path) as c:assert c.execute('SELECT COUNT(*) FROM v05_ads').fetchone()[0]==3

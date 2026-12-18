@@ -122,6 +122,7 @@ def test_ad_invalid_request(ledger,case):
 
 
 def test_ad_recheck_plan_public_and_capacity(ledger):
+    ledger.execute("INSERT INTO ad191_cap VALUES('advertiser','뷰티',1)")
     code,ref=ref_and_product(checkout.ad_checkout(ledger,2,'advertiser','FREE','뷰티',7,s.today()))
     aid=s.one(ledger,'SELECT aid FROM rl_ad_refs WHERE ref=?',(ref,))['aid']
     ledger.execute("UPDATE users SET plan='PRO' WHERE id=2")

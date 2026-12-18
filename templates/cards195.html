@@ -1,0 +1,17 @@
+{% if ads %}
+<link rel="stylesheet" href="/static/ads195.css">
+<section class="s195{% if ads[0].role=='reviewer' %} reviewers195{% endif %}" data-token="{{token}}" aria-label="유료 광고">
+<div class="top195"><h2>{{heading}}</h2><div hidden><button type="button" aria-label="이전 광고">‹</button>
+<span aria-live="polite"></span> <button type="button" aria-label="다음 광고">›</button> <button class="play195" type="button">자동 넘김 끄기</button></div></div>
+<div class="v130-ad-grid">{% for a in ads %}
+<article class="v130-ad-card"><div data-aid="{{a.id}}">
+{% if a.image %}<img src="{{a.image}}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}<div class="v130-ad-art" aria-hidden="true">✦</div>{% endif %}
+<div class="v130-ad-copy"><small>AD · 유료 홍보</small><h3>{{a.business or a.name}}</h3><p>{{a.category}}</p>
+{% if a.bio %}<p>{{a.bio}}</p>{% endif %}
+{% if a.role=='reviewer' %}<p>협업 완료 {{a.done}}건 · {{a.badges|join(' · ')}}</p>
+{% if adviewer195 and adviewer195.role=='advertiser' %}<a href="/collaboration/offer/{{a.uid}}">협업 제안</a>{% endif %}{% endif %}
+<a class="btn" rel="sponsored" href="/ads/{{a.id}}/visit">프로필 보기</a>
+{% if a.listing %}<p><a rel="sponsored" href="/ads/{{a.id}}/campaign/{{a.listing.id}}">모집 공고 · {{a.listing.title}}</a></p>{% endif %}
+</div></div></article>{% endfor %}</div></section>
+<script defer src="/static/ads195.js"></script>
+{% endif %}

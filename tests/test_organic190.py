@@ -107,15 +107,15 @@ def test_article190(service):
 def test_ads190(service):
     c=service.app.test_client()
     with service.db() as db:
-        for role,n in [('advertiser',2),('reviewer',4)]:
+        for role,n in [('advertiser',4),('reviewer',6)]:
             for i in range(n):
                 uid=s.one(db,"INSERT INTO users(name,role,public) VALUES(?,?,1) RETURNING id",(role+str(i),role))['id']
                 db.execute("""INSERT INTO v05_ads(uid,role,category,days,plan,price,starts,ends,status,created)
                               VALUES(?,?,'뷰티',7,'FREE',1,?,?,'active',?)""",
                            (uid,role,s.today(),(date.fromisoformat(s.today())+timedelta(days=7)).isoformat(),s.stamp()))
             assert len(s.visible_ads(db,role,'뷰티'))==n-1
-    for path,n in [('/',1),('/advertiser',1),('/reviewers',3)]:
-        assert html(c,path).count('<article class="v130-ad-card">')==0
+    for path,n in [('/',3),('/advertiser',3),('/reviewers',5)]:
+        assert html(c,path).count('<article class="v130-ad-card">')==(3 if path=='/' else 0)
         assert html(c,path+'?category=뷰티').count('<article class="v130-ad-card">')==n
 
 
