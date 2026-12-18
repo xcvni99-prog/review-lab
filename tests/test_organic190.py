@@ -117,3 +117,23 @@ def test_ads190(service):
     for path,n in [('/',1),('/advertiser',1),('/reviewers',3)]:
         assert html(c,path).count('<article class="v130-ad-card">')==0
         assert html(c,path+'?category=뷰티').count('<article class="v130-ad-card">')==n
+
+
+def test_seo_access_return(service):
+    client=service.app.test_client()
+    denied=client.get('/admin/seo')
+    assert denied.status_code==403 and 'no-store' in denied.headers['Cache-Control']
+    assert '관리자 로그인이 필요합니다' in denied.text and '/login?next=/admin/seo' in denied.text
+    assert 'name="next" value="/admin/seo"' in html(client,'/login?next=/admin/seo')
+    login(client,'reader190@example.test')
+    denied=client.get('/admin/seo')
+    assert denied.status_code==403 and '관리자 권한이 없습니다' in denied.text
+    assert 'name="body"' not in denied.text
+    admin(service)
+    credentials=dict(email='admin@example.test',password='testpass123')
+    result=post(client,'/login',next='/admin/seo',**credentials)
+    assert result.location=='/admin/seo'
+    assert 'name="body"' in html(client,result.location)
+    for target in ('//example.test/admin/seo','/admin/seo/preview/test','/admin/seo?edit=test'):
+        client.get('/login')
+        assert post(client,'/login',next=target,**credentials).location=='/'
