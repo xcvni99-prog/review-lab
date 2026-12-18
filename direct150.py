@@ -13,7 +13,7 @@ RESUME = '/campaign/new?resume=1'
 
 
 def safe_return(value):
-    if value == RESUME or re.fullmatch(r'/campaign/[1-9][0-9]{0,17}', value or ''):
+    if value in (RESUME, '/admin/seo') or re.fullmatch(r'/campaign/[1-9][0-9]{0,17}', value or ''):
         return value
     return checkout.safe_return(value)
 

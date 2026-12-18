@@ -270,7 +270,7 @@ def editor(c,f):
         state=excluded.state,publish=excluded.publish,updated=excluded.updated""",
         (slug,*[data[k] for k in list(data)[:-1]],state,data['publish'],s.today()))
 
-def install(app,db,page,require,admin_allowed):
+def install(app,db,page,require,admin_allowed,user):
     def admin():
         if not admin_allowed(require()):abort(403)
 
@@ -345,7 +345,17 @@ def install(app,db,page,require,admin_allowed):
 
     @app.route('/admin/seo',methods=['GET','POST'])
     def admin190():
-        admin()
+        account=user()
+        if not admin_allowed(account):
+            if request.method!='GET':abort(403)
+            return page('''<section class="v12-auth"><h1>SEO 관리센터</h1>
+                {% if signed_in %}
+                <p>현재 계정에는 관리자 권한이 없습니다. 계정 이름 옆에 ADMIN 표시가 있는 계정으로 로그인해 주세요.</p>
+                {% else %}
+                <p>관리자 로그인이 필요합니다. 다른 브라우저에서 로그인했다면 이 창에서도 로그인해 주세요.</p>
+                {% endif %}
+                <a class="btn" href="/login?next=/admin/seo">{{"다른 계정으로 로그인" if signed_in else "관리자 계정으로 로그인"}}</a>
+                <p>로그인 후 이 관리센터로 돌아옵니다.</p></section>''',signed_in=bool(account)),403
         with db() as c:
             if request.method=='POST':
                 f=request.form

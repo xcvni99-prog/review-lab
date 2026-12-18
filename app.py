@@ -235,7 +235,7 @@ with db() as c:
 lab18.install(app,db,page,require,admin_allowed)
 workspace17.install(app,db,page,require)
 growth153.install(app,db,page,require,user)
-organic190.install(app,db,page,require,admin_allowed)
+organic190.install(app,db,page,require,admin_allowed,user)
 @app.route('/register',methods=['GET','POST'])
 def register():
  ref=request.args.get('ref','') if request.method=='GET' else request.form.get('ref','')
@@ -280,6 +280,7 @@ def login():
   if u and check_password_hash(u['password'],request.form.get('password','')):
    session.clear();session['uid']=u['id']
    with db() as c:session['account_version']=accounts.version(c,u['id'])
+   if destination=='/admin/seo':return redirect(destination)
    session['v12_welcome']=True;return redirect(destination if destination.startswith('/campaign/') else '/')
   error='로그인 정보가 올바르지 않습니다.'
  from v122_login import LOGIN
