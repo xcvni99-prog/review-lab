@@ -49,10 +49,12 @@ def encode(file,private=False):
             src.thumbnail((1600,1600) if private else (1280,1280))
             img=ImageOps.exif_transpose(src).convert('RGB')
             img.info.clear()
-            for q in (86,74,60,45):
+            for q in ((86,74,60,45) if private else (86,76,66,62,60,58,55)):
+                if not private and q<=62:
+                    img.thumbnail((max(1,img.width*3//4),max(1,img.height*3//4)))
                 out=io.BytesIO()
                 img.save(out,'WEBP',quality=q)
-                if out.tell()<=(750000 if private else 204800):return out.getvalue()
+                if out.tell()<=(750000 if private else 100000):return out.getvalue()
     except (ValueError,OSError,Image.DecompressionBombError,SyntaxError):
         pass
     raise ValueError('사진 형식 또는 크기를 확인하세요. JPG, PNG, WebP 단일 이미지로 등록하세요.')
@@ -63,7 +65,12 @@ def reserve(c,n):
 def photos(c,cid,d):
     owner=s.one(c,'SELECT owner FROM campaigns WHERE id=?',(cid,))['owner']
     result=[]
-    for i in range(4):
+    if any(k.startswith('upload') and (k not in ('upload0','upload1','upload2') or len(request.files.getlist(k))!=1) for k in request.files):
+        raise ValueError('직접 등록 사진은 최대 세 장입니다.')
+    old=campaign170.get(c,cid).get('images',[])
+    if request.form.get('photo3') and (len(old)<4 or request.form['photo3']!=old[3]):
+        raise ValueError('사진은 대표 1장과 상세 2장까지 등록할 수 있습니다.')
+    for i in range(3):
         src=request.form.get('photo'+str(i),'').strip()
         file=request.files.get('upload'+str(i))
         if file:
@@ -78,6 +85,8 @@ def photos(c,cid,d):
         elif src.startswith('/photo/') and not s.one(c,'SELECT id FROM v180_media WHERE id=? AND owner=?',(src[7:],owner)):
             raise ValueError('사진 소유권 오류')
         if src:result.append(src)
+    if len(old)>3 and 'remove_legacy' not in request.form:
+        result.extend(old[3:])
     d['images']=result
 
 def install(app,db,page,require,admin_allowed):
@@ -90,7 +99,7 @@ def install(app,db,page,require,admin_allowed):
     @app.before_request
     def size180():
         if request.method=='POST' and (request.path.startswith('/campaign/') or request.path=='/verify'):
-            request.max_content_length=11*1048576 if request.path=='/verify' else 41*1048576
+            request.max_content_length=11*1048576 if request.path=='/verify' else 31*1048576
 
     @app.get('/photo/<key>')
     def photo180(key):
@@ -262,7 +271,8 @@ def install(app,db,page,require,admin_allowed):
                 return redirect('/rewards')
             rows=c.execute("SELECT * FROM v183_voucher WHERE uid=? ORDER BY earned DESC",(uid,)).fetchall()
             month=s.count(c,"SELECT COUNT(*) AS n FROM v183_voucher WHERE uid=? AND plan='PREMIUM' AND earned>=?",(uid,s.today()[:7]))
-        return show('rewards',month=month,rows=rows,u=u,now=promo160.now(),display=promo160.display)
+            progress=advertiser_progress(c,u) if u['role']=='advertiser' else None
+        return show('rewards',progress=progress,month=month,rows=rows,u=u,now=promo160.now(),display=promo160.display)
 
     @app.before_request
     def scheduled184():
@@ -437,17 +447,40 @@ def rank(c,rows,r):
         x.update(checks=checks,score=weighted(checks))
     return sorted(rows,key=lambda x:x['score'] if x['score'] is not None else -1,reverse=True)
 
+def advertiser_progress(c,u):
+    uid=u['id']
+    identity=hashlib.sha256(u['email'].strip().lower().encode()).hexdigest()
+    verified=s.one(c,"SELECT id FROM v181_check WHERE uid=? AND kind='이메일' AND state='승인' AND identity=?",(uid,identity))
+    campaign=s.one(c,"""SELECT a.id,a.title,m.description,m.benefit FROM campaigns a
+        JOIN v05_campaigns m ON a.id=m.cid WHERE a.owner=? AND m.status='open'
+        AND m.opens<=? AND m.closes>=? AND a.capacity>0 AND a.reward>=0
+        AND TRIM(a.title)<>'' AND TRIM(a.category)<>'' AND TRIM(a.region)<>'' AND TRIM(a.channel)<>''
+        AND (TRIM(m.benefit)<>'' OR a.reward>0) ORDER BY a.id LIMIT 1""",(uid,s.today(),s.today()))
+    return dict(verified=bool(verified),identity=identity,campaign=campaign,
+                invited=bool(s.one(c,'SELECT uid FROM v174_refs WHERE uid=? AND inviter<>?',(uid,uid))),
+                event=bool(s.one(c,'SELECT uid FROM v160_grants WHERE uid=?',(uid,))))
+
+
 def grant(c,u):
     uid=u['id']
     today=s.today()
-    def issue(key,plan,days):
-        review=plan=='PREMIUM' and s.count(c,"SELECT COUNT(*) AS n FROM v183_voucher WHERE uid=? AND plan='PREMIUM' AND earned=?",(uid,today))>=2
+    def issue(key,plan,days,review=False):
+        review=review or plan=='PREMIUM' and s.count(c,"SELECT COUNT(*) AS n FROM v183_voucher WHERE uid=? AND plan='PREMIUM' AND earned=?",(uid,today))>=2
         c.execute("INSERT INTO v183_voucher VALUES(?,?,?,?,?,0,0,?) ON CONFLICT(id) DO NOTHING",(key,uid,plan,days,today,'검토' if review else '보관'))
     if s.one(c,"SELECT uid FROM v174_refs WHERE uid=?",(uid,)) and not s.one(c,'SELECT uid FROM v160_grants WHERE uid=?',(uid,)):
-        kind='SNS' if u['role']=='reviewer' else '사업자'
-        check=s.one(c,"SELECT identity FROM v181_check WHERE uid=? AND kind=? AND state='승인' ORDER BY created LIMIT 1",(uid,kind))
-        if check and not s.one(c,"SELECT id FROM v183_voucher WHERE uid=? AND plan='PRO'",(uid,)):
-            issue('new-'+hashlib.sha256(check['identity'].encode()).hexdigest(),'PRO',7 if kind=='SNS' else 14)
+        if not s.one(c,"SELECT id FROM v183_voucher WHERE uid=? AND plan='PRO'",(uid,)):
+            if u['role']=='advertiser':
+                progress=advertiser_progress(c,u)
+                row=progress['campaign']
+                if progress['invited'] and progress['verified'] and row:
+                    duplicate=s.one(c,"""SELECT a.id FROM campaigns a JOIN v05_campaigns m ON m.cid=a.id
+                        WHERE a.owner<>? AND LOWER(TRIM(a.title))=LOWER(TRIM(?))
+                        AND TRIM(m.description)=TRIM(?) AND TRIM(m.benefit)=TRIM(?) LIMIT 1""",
+                        (uid,row['title'],row['description'],row['benefit']))
+                    issue('ad-'+progress['identity'],'PRO',14,bool(duplicate))
+            elif u['role']=='reviewer':
+                check=s.one(c,"SELECT identity FROM v181_check WHERE uid=? AND kind='SNS' AND state='승인' ORDER BY created LIMIT 1",(uid,))
+                if check:issue('new-'+hashlib.sha256(check['identity'].encode()).hexdigest(),'PRO',7)
     for length,limit in [(7,5),(4,15)]:
         if s.count(c,"SELECT COUNT(*) AS n FROM v183_voucher WHERE uid=? AND plan='PREMIUM' AND earned>=?",(uid,today[:length]))>=limit:return
     eligible=c.execute("""SELECT DISTINCT r.uid FROM v174_refs r JOIN v06_jobs j ON (r.uid=j.advertiser OR r.uid=j.reviewer)

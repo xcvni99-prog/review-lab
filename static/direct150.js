@@ -133,7 +133,8 @@
       if (!draft || draft.until<Date.now()) throw Error();
       for (const k of names) field(k).value = draft.values[k];
       kind.value = draft.kind;
-      extras.forEach((e,i)=>{if(draft.extra) e[e.type==="checkbox"?"checked":"value"]=draft.extra[i];});
+      if(draft.extra?.length===extras.length+1) draft.extra.splice(extras.findIndex(e=>e.name==='photo2')+1,1);
+      extras.forEach((e,i)=>{if(draft.extra && draft.extra.length===extras.length) e[e.type==="checkbox"?"checked":"value"]=draft.extra[i];});
       if (form.checkValidity()) start = 3;
       status.textContent = '임시 작성한 내용을 확인한 뒤 등록하세요.';
     } catch {status.textContent = '같은 탭에서 복원할 수 있는 초안이 없습니다.';}
