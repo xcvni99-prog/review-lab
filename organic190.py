@@ -1,5 +1,6 @@
 """Read-only projection of public campaigns and editorial search pages."""
 from collections import defaultdict, Counter
+import ads195
 from datetime import date, timedelta, datetime
 from hashlib import sha256
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -294,7 +295,10 @@ def install(app,db,page,require,admin_allowed,user):
         return Response(r['body'],mimetype='application/xml' if bing else 'text/html',headers={'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'})
 
     def render(kind,meta,**kw):
-        return page('{% include "organic190.html" %}',mode190=kind,seo153=meta,**kw)
+        ads=[]
+        if not kw.get('preview') and kind!='item':
+            with db() as c:ads=ads195.contextual(c)
+        return page('{% include "organic190.html" %}',ads=ads,mode190=kind,seo153=meta,**kw)
 
     @app.get('/sitemap-<int:part>.xml')
     def sitemap190(part):

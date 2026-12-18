@@ -22,6 +22,9 @@ SCHEMAS=(
 def migrate(c,pg=False):
     import campaign170, workspace17
     import lab18
+    c.execute("CREATE TABLE IF NOT EXISTS ad191_cap(role TEXT,category TEXT,slots INTEGER NOT NULL,PRIMARY KEY(role,category))")
+    c.execute("CREATE TABLE IF NOT EXISTS ad192_day(aid BIGINT,day TEXT,views BIGINT DEFAULT 0,profiles BIGINT DEFAULT 0,visits BIGINT DEFAULT 0,applies BIGINT DEFAULT 0,PRIMARY KEY(aid,day))")
+    c.execute("CREATE TABLE IF NOT EXISTS ad195_pause(aid BIGINT PRIMARY KEY)")
     lab18.migrate(c)
     promo160.migrate(c)
     campaign170.migrate(c)
@@ -110,6 +113,10 @@ def ad_lock(c,role,category):
     c.execute('INSERT INTO v05_ad_locks(role,category) VALUES(?,?) ON CONFLICT(role,category) DO NOTHING',(role,category))
     c.execute('UPDATE v05_ad_locks SET category=category WHERE role=? AND category=?',(role,category))
 
+def ad_cap(c,role,category):
+    row=one(c,"SELECT slots FROM ad191_cap WHERE role=? AND category=?",(role,category))
+    return min(AD_SLOTS[role],row['slots']) if row else AD_SLOTS[role]
+
 def available(c,role,category,starts,ends,exclude=0):
     # A slot is occupied per calendar day (end exclusive), pending reservations included.
     start=date.fromisoformat(starts); end=date.fromisoformat(ends)
@@ -118,7 +125,7 @@ def available(c,role,category,starts,ends,exclude=0):
     for offset in range((end-start).days):
         d=(start+timedelta(days=offset)).isoformat()
         peak=max(peak,sum(r['starts']<=d<r['ends'] for r in rows))
-    return max(0,AD_SLOTS[role]-peak)
+    return max(0,ad_cap(c,role,category)-peak)
 
 def request_ad(c,uid,category,days,starts):
     u=lock_member(c,uid);role=u['role']
@@ -144,4 +151,4 @@ def change_ad(c,ad_id,status):
 
 def visible_ads(c,role,category,day=None):
     day=day or today()
-    return c.execute("SELECT a.*,u.name FROM v05_ads a JOIN users u ON u.id=a.uid WHERE a.role=? AND a.category=? AND a.status='active' AND a.starts<=? AND a.ends>? AND u.public=1 ORDER BY a.id LIMIT ?",(role,category,day,day,AD_SLOTS[role])).fetchall()
+    return c.execute("SELECT a.*,u.name FROM v05_ads a JOIN users u ON u.id=a.uid WHERE a.role=? AND a.category=? AND a.status='active' AND a.starts<=? AND a.ends>? AND u.public=1 AND NOT EXISTS(SELECT 1 FROM ad195_pause p WHERE p.aid=a.id) ORDER BY a.id LIMIT ?",(role,category,day,day,AD_SLOTS[role])).fetchall()
