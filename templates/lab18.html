@@ -29,7 +29,13 @@
 <form method="post">{{csrf()}}<button name="reset">추천에 사용하는 신청 이력 초기화</button></form></section>
 {% include "suggest18.html" %}
 {% elif section18=='rewards' %}
-<h1>초대 이용권</h1><p>이번 달 추천인 보상 {{month}} / 5명</p><section><p>친구 링크로 가입 후 <a href="/verify">SNS 소유권 또는 사업자 확인</a>을 마치면 리뷰어 PRO 7일, 광고주 PRO 14일입니다. 기존 가입 이벤트 수혜자는 제외됩니다.</p>
+<h1>초대 이용권</h1><p>이번 달 추천인 보상 {{month}} / 5명</p><section><p>친구 링크로 가입한 리뷰어는 <a href="/verify">SNS 소유권 확인</a> 후 PRO 7일, 광고주는 이메일 인증과 첫 정상 공고 등록 후 PRO 14일을 받을 수 있습니다. 기존 가입 이벤트 수혜자는 제외됩니다.</p>
+{% if progress %}<h2>광고주 PRO 14일 받기</h2>
+<p>친구 초대 가입 · {{'완료' if progress.invited else '대상 아님'}}</p>
+<p><a href="/verify">이메일 인증</a> · {{'완료' if progress.verified else '미완료'}}</p>
+<p><a href="/campaign/new">첫 정상 공고 등록</a> · {{'확인' if progress.campaign else '미확인'}}</p>
+<p>수령 시 모집 중이며 제목·분야·지역·채널과 모집 인원이 유효하고 혜택이나 원고료가 있는 공고가 필요합니다. 중복 의심 공고는 관리자 검토를 거칩니다. 사업자등록증은 필요 없습니다.</p>
+{% if progress.event %}<p>기존 가입 이벤트 수혜 계정입니다.</p>{% endif %}{% endif %}
 <p>초대한 친구가 제3자와 설계소 공고 리뷰 제출과 협업을 완료하면 1명당 PREMIUM 7일입니다. 하루 세 번째부터는 관리자 확인 후 지급합니다. 지급일 기준 월 5명, 연 15명까지 한 번에 한 건씩 받으세요. 구독과 체험 혜택이 끝난 뒤 사용 가능합니다.</p>
 <form method="post">{{csrf()}}<button>자격 확인 및 이용권 받기</button></form><a href="/friends">친구 초대하기</a></section>
 {% for r in rows %}<section>{{r.earned}} · {{r.plan}} {{r.days}}일 · {{'만료' if r.state=='사용' and r.ends<=now else r.state}} {% if r.ends %} · 종료 {{display(r.ends)}}{% endif %}
