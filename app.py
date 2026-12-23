@@ -74,7 +74,7 @@ with db() as c:
 with db() as c:
  c.execute("CREATE TABLE IF NOT EXISTS external_favorites(uid BIGINT NOT NULL,url TEXT NOT NULL,PRIMARY KEY(uid,url))")
 with db() as c:search111.migrate(c)
-PAGE='''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><title>체험단 설계소{% if tab155|default('') %} | {{tab155}}{% endif %}</title>
+PAGE='''<!doctype html><html lang="ko"><head><meta name="sidexit-verification" content="sidexit-verify-pzwne1kk4x"><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><title>체험단 설계소{% if tab155|default('') %} | {{tab155}}{% endif %}</title>
 {% for name,code in (verify190|default({})).items() %}<meta name="{{name}}" content="{{code}}">{% endfor %}
 <link rel="stylesheet" href="/static/organic190.css">
 <meta name="theme-color" content="#EDE5FA">
